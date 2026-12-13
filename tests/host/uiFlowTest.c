@@ -161,17 +161,21 @@ static const flow_t flows[] = {
 	{ "P25 dual watch: A in P25", "dlmode:p25", "quick 7", "dual=1 sel=A shows=P25 hides=No_tone hides=12.5k", 2, false },
 #if CONFIG_P25_TRUNK
 	// A trunked channel: the talk line says what the follower does, never what PTT calls (it is receive only)
-	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1",
+	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1 hides=dBm",
 	  0, false },
 	// Idle on the control channel, a system that can't transmit says "RX only" (listen only here); a call on it
 	// still reads "Following TG n"
 	{ "P25 trunked home: control channel, listen only", "dlmode:p25", "p25t:2",
-	  "screen=home shows=RX_only hides=Control_channel", 0, false },
-	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=Following_TG_201 hides=RX_only",
+	  "screen=home shows=RX_only hides=Control_channel shows=-95_dBm hides=Receiving", 0, false },
+	{ "P25 trunked home: signal changes while idle", "dlmode:p25 p25t:2", "rssi:-107",
+	  "screen=home shows=-107_dBm hides=-95_dBm hides=Receiving", 0, false },
+	{ "P25 trunked home: lost control channel", "dlmode:p25 p25t:2", "p25t:1",
+	  "screen=home shows=Finding_system hides=dBm", 0, false },
+	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=Following_TG_201 hides=RX_only hides=dBm",
 	  0, false },
 	// Transmit on, registered: what PTT calls. Transmit on, no inbound frequency (reg 7, NO_TX): "Control channel"
 	{ "P25 trunked home: control channel, transmit on", "dlmode:p25", "p25t:2,0,4,1",
-	  "screen=home shows=TG_1 hides=RX_only hides=Control_channel", 0, false },
+	  "screen=home shows=TG_1 hides=RX_only hides=Control_channel shows=-95_dBm", 0, false },
 	{ "P25 trunked home: control channel, no inbound frequency", "dlmode:p25", "p25t:2,0,7,1",
 	  "screen=home shows=Control_channel hides=RX_only", 0, false },
 	// A blocked system (reg 8) reads as a listen-only one even with the transmit side on: "RX only" idle, never
