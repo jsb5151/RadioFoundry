@@ -9414,14 +9414,35 @@ static void test_p25_trunk_tx(void)
 
 	// PTT: the request, the grant, the call on the voice channel's transmit frequency, then back
 	site.ans_req = SITE_ANS_ACCEPT;
+#if CONFIG_BEEP
+	beep_stats_t before, after;
+	beep_get_stats(&before);
+#endif
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_IDLE && sm.p25_req);
+#if CONFIG_BEEP
+	for (unsigned i = 0; i < 60 && sm.p25_permit_ms == 0; i++) {
+		run(10);
+	}
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_TX_PERMIT);
+	CHECK(v->treq == P25_REQ_TALK && !hw.keyed && beep_busy());
+	for (unsigned i = 0; i < 40 && beep_busy(); i++) {
+		CHECK(!hw.keyed);
+		run(10);
+	}
+	CHECK(!beep_busy());
+#endif
 	run(600);
 	CHECK(site.req_rx == 1 && site.last.opcode == P25_ISP_GRP_V_REQ && site.last.tg == 201 && site.last.src == 4321);
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == TS_VOICE + TS_OFFSET && hw.rx_hz == TS_VOICE);
 	CHECK(v->trunk == RADIO_P25_TRUNK_VOICE && v->treq == P25_REQ_TALK);
 	run(1500);
 	CHECK(sm.view.state == RS_TX && far_heard.starts == 1 && far_heard.call.lc.tgid == 201 && far_heard.call.lc.src == 4321);
+#if CONFIG_BEEP
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && !beep_busy());
+#endif
 	req(RREQ_PTT, 0);
 	run(600);
 	CHECK(!hw.keyed && sm.view.state != RS_TX && far_heard.ends == 1 && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
@@ -9430,16 +9451,65 @@ static void test_p25_trunk_tx(void)
 	CHECK(st.tx_calls == 1);
 	run(1500);
 
-	// Queued, then granted
+	// Queued, then granted with the talk permit tone turned off
+	sm.set.talk_permit = false;
+#if CONFIG_BEEP
+	beep_get_stats(&before);
+#endif
 	site.ans_req = SITE_ANS_QUEUE;
 	req(RREQ_PTT, 1);
 	run(800);
 	CHECK(v->treq == P25_REQ_QUEUED && sm.view.state == RS_IDLE && !hw.keyed);
 	run(2500);
 	CHECK(sm.view.state == RS_TX && hw.tx_hz == TS_VOICE + TS_OFFSET && site.req_rx == 2);
+#if CONFIG_BEEP
+	beep_get_stats(&after);
+	CHECK(after.played == before.played);
+#endif
 	req(RREQ_PTT, 0);
 	run(1500);
 	CHECK(!hw.keyed && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+#if CONFIG_BEEP
+#if CONFIG_SIG_TONES
+	// A DMR speaker chain overrides the Sound switch and may run longer than the old short permit hold.
+	sm.set.sig_dmr[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	sm.set.sig_hz[SIG_EV_BEGIN][0] = 1200;
+	sm.set.sig_ms[SIG_EV_BEGIN][0] = 70;
+	site.ans_req = SITE_ANS_ACCEPT;
+	req(RREQ_PTT, 1);
+	run(600);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_CUSTOM);
+	CHECK(v->treq == P25_REQ_TALK && beep_busy() && !hw.keyed);
+	run(900);
+	CHECK(!beep_busy() && hw.keyed && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(1500);
+	sm.set.talk_permit = true;
+	sm.set.sig_dmr[SIG_EV_BEGIN] = SIG_OUT_OFF;
+	beep_get_stats(&before);
+	req(RREQ_PTT, 1);
+	run(600);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(1500);
+	sm.set.sig_dmr[SIG_EV_BEGIN] = SIG_OUT_DEFAULT;
+#endif
+	sm.set.talk_permit = true;
+	// Released while the tone plays: abandon the grant even though the follower is already on the voice channel.
+	site.ans_req = SITE_ANS_ACCEPT;
+	req(RREQ_PTT, 1);
+	for (unsigned i = 0; i < 60 && sm.p25_permit_ms == 0; i++) {
+		run(10);
+	}
+	CHECK(v->treq == P25_REQ_TALK && !hw.keyed && beep_busy());
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(!hw.keyed && hw.tx_calls == keyed && hw.rx_hz == TS_CC1 && v->treq == P25_REQ_IDLE);
+#endif
 
 	// Denied
 	site.ans_req = SITE_ANS_DENY;

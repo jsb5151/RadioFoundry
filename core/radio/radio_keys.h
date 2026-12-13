@@ -13,6 +13,23 @@
 #include "radio/radio.h"
 #include "radio/sigtone.h"
 
+// DMR and trunked P25 share the speaker setting for the start of a transmission.
+static inline uint8_t radio_permit_output(const radio_settings_t *s)
+{
+#if CONFIG_SIG_TONES
+	return s->sig_dmr[SIG_EV_BEGIN];
+#else
+	(void)s;
+	return SIG_OUT_DEFAULT;
+#endif
+}
+
+static inline bool radio_permit_local(const radio_settings_t *s)
+{
+	uint8_t out = radio_permit_output(s);
+	return out == SIG_OUT_DEFAULT ? s->talk_permit : sig_out_local(out);
+}
+
 static const codeplug_key_row_t radio_keys[] = {
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_ARS_SERVER, CODEPLUG_T_ID, CONFIG_DMR_ARS, dmrDataSettings_t, arsServer, 0,
 			 CODEPLUG_DMR_ID_MAX),

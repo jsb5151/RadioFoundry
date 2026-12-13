@@ -66,6 +66,9 @@ void debuglink_view_audio(dl_text_t *t)
 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
 	radio_get_settings(&rs);
 	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
+#if CONFIG_P25_TRUNK
+	dl_text(t, "beep.talk_permit=%u\n", radio_permit_local(&rs));
+#endif
 #endif
 	const hal_audio_t *a = board.audio;
 	if (a != NULL && a->stream_stats != NULL) {

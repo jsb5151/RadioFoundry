@@ -390,9 +390,12 @@ The configured system identity still has to match; receive-only operation never 
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
 | TG 201 | Registered. PTT asks the system for a voice channel |
-| Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
+| Wait, Queued | **PTT** is held and the system is considering the request. After the system grants a voice channel, the radio plays the talk permit tone before transmitting. If the tone is off, wait for Home to show the transmission before speaking |
 | Denied, Reg. denied | The system refused the request or the registration |
 
+- The radio plays the same tone you hear on DMR. Choose **Settings > Signaling tones > DMR start tone** to
+  change it. **Default** follows **Settings > Sound > Talk permit tone**. **Speaker** and **Speaker + air** play
+  your sequence locally. **Off** and **On air** keep the speaker silent.
 - A system set to listen only, a channel set to RX only, or one without a unit ID or talkgroup never transmits: PTT
   says "RX only".
 - A system whose network ID (WACN) is BEE00 through BEEFF, or whose system ID is 00A, never gets a transmission: PTT

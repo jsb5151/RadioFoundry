@@ -90,7 +90,8 @@ on:
    (p25t.talk_hz).
 2. The voice channel's inbound frequency: PTT again once the radio is back on the control channel, still registered.
    Off air: a conventional call, a header first, LDU1s with the radio's unit and talk group, a terminator last.
-After each call the radio is back on the control channel with the request idle (p25t.req=0). Skipped without
+After each call the radio is back on the control channel with the request idle (p25t.req=0). Each grant adds one
+speaker tone to beep.played when the talk permit tone and volume are on. Skipped without
 CONFIG_P25_TRUNK, where the bench board has no fsk4 transmitter or no FM receiver, where the settings area isn't ours to
 write or holds a system already, and where the radio has no unit ID or talk group to ask with (p25t.tx=0).
 
@@ -891,6 +892,7 @@ def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sys
     base, off, cc, _ = plan
     _, a = cps_client.channel_addr(number)
     img[a + 0x18] = 1                   # DMR
+    img[a + 0x26] &= ~0x40              # allow beeps on the test channel
     img[a + 0x33] |= 0x04               # receive only: what a build without P25 would do with the record
     img[a + 0x10:a + 0x14] = bcd_hz(cc_hz)
     img[a + 0x14:a + 0x18] = bcd_hz(in_hz)
@@ -986,10 +988,17 @@ def trunk_call(radio, sdr_bench, cc_mhz, cc, rx_mhz, need_ready):
                                      + f" on the bench's control channel within {READY_S} s: "
                                      + ", ".join(f"{k[5:]} {v0.get(k)}" for k in TRUNK_KEYS))
             time.sleep(0.05)
+        features = radio.view(["features"])
+        permit = (radio.view(["audio"]).get("beep.talk_permit") == "1"
+                  and as_int(features.get("set.beep_level"), 0) > 0
+                  and features.get("volume.sent") != "0" and features.get("volume.knob") != "0")
         radio.ptt_for(TRUNK_PTT_S)
         v1 = radio.wait_for(lambda x: x.get("state") != "tx" and x.get("p25t.state") == "2"
                             and x.get("p25t.req") == str(P25T_REQ_IDLE), 2.0, sections=("core", "p25", "p25_trunk"),
                             what="back on the control channel, the request idle")
+        if permit:
+            played = int(radio.view(["features"])["beep.played"]) - int(features["beep.played"])
+            assert played == 1, f"expected one talk permit tone for the grant, played {played} tones"
     finally:
         radio.link.ptt(False)
         tx.wait(PLAY_S + 20)

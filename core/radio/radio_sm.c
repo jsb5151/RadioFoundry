@@ -1758,9 +1758,11 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
-#if CONFIG_DMR || CONFIG_SIG_TONES
+#if CONFIG_DMR || CONFIG_SIG_TONES || (CONFIG_P25_TRUNK && CONFIG_BEEP)
+#define PERMIT_HOLD_MIN_MS	40u	// allow the first audio block to queue
+
 // A beep is playing or its audio is still in the board's buffers: a hold before keying (the DMR talk permit, the FM
-// start tone) waits for it, so none of it is left to reach the modulator
+// start tone or the P25 trunked talk permit) waits for it, so none of it is left to reach the modulator
 static bool permit_busy(void)
 {
 #if CONFIG_BEEP
@@ -1886,36 +1888,27 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 	return (uint8_t)(s > 30u ? 30u : s);
 }
 
-// The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
-// from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
-// is left to reach the modulator
-#define PERMIT_HOLD_MIN_MS	40u
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
 
-// Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
-// talk permit is on), else the start of transmission tone's sequence when it is set to sound there
-static bool permit_local(const radio_sm_t *sm)
+// The speaker copy of the DMR start tone, also used on a P25 trunked voice grant.
+static bool permit_play(radio_sm_t *sm)
 {
-	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
-}
-
-static void permit_play(radio_sm_t *sm, uint8_t b)
-{
-	if (sm->view.ch.no_beep || !permit_local(sm)) {
-		return;
+	if (sm->view.ch.no_beep || !radio_permit_local(&sm->set)) {
+		return false;
 	}
-	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
-		beep(sm, b);
+	if (radio_permit_output(&sm->set) == SIG_OUT_DEFAULT) {
+		beep(sm, (board.caps & CAP_BEEP_NOT_ON_AIR) != 0 ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT);
 	} else {
 		sig_local(sm, SIG_EV_BEGIN);
 	}
+	return true;
 }
 
 // Whether the talk permit sounds before keying on this channel: the board can't play it on air, and it is on
 static bool permit_before_key(const radio_sm_t *sm)
 {
-	return CONFIG_BEEP && (board.caps & CAP_BEEP_NOT_ON_AIR) != 0 && permit_local(sm) && !sm->view.ch.no_beep;
+	return CONFIG_BEEP && (board.caps & CAP_BEEP_NOT_ON_AIR) != 0 && radio_permit_local(&sm->set) && !sm->view.ch.no_beep;
 }
 
 // A scan that carries digital monitor from stop to stop (any but dual watch)
@@ -2654,22 +2647,21 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 	// ends (neither on no-beep channels). A board whose beeps can't sound on air plays a short permit before keying
 	// instead, in the stack's hold (permit_seq)
 	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
-	uint8_t permit = early ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT;
 	if (cv->wake_admits != sm->dmr_wake_admits) {
 		sm->dmr_wake_admits = cv->wake_admits;
-		permit_play(sm, permit);	// a short press: the repeater woke after PTT was let go
+		permit_play(sm);	// a short press: the repeater woke after PTT was let go
 	}
 	if (cv->permit_seq != sm->dmr_permit_seq) {
 		sm->dmr_permit_seq = cv->permit_seq;
 		if (permit_before_key(sm)) {
-			permit_play(sm, BEEP_TX_PERMIT_SHORT);	// the stack holds the key-up until it has played
+			permit_play(sm);	// the stack holds the key-up until it has played
 		}
 	}
 	uint8_t st = sm->view.dmr.state;
 	if (st != sm->dmr_prev_state) {
 		if (!sm->view.ch.no_beep) {
 			if (st == RDMR_TX && !early) {
-				permit_play(sm, BEEP_TX_PERMIT);
+				permit_play(sm);
 			} else if (sm->dmr_prev_state == RDMR_RX && (st == RDMR_IDLE || st == RDMR_RX_OTHER) &&
 				   sm->view.state != RS_TX_DENIED) {	// a refusal's idle: the call plays on
 				// The call heard ended: the radio's call end tone, unless the channel free tone is set
@@ -6987,6 +6979,9 @@ static void air_stop(radio_sm_t *sm)
 	sm->air_tx = false;
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
+#if CONFIG_BEEP
+	sm->p25_permit_ms = 0;
+#endif
 #endif
 #if CONFIG_P25
 	sm->view.p25.flags = 0;
@@ -7086,6 +7081,41 @@ static bool p25t_tx_ok(uint32_t hz)
 	return hz != 0 && board_in_band(hz, true) && !radio_listen_band(hz);
 }
 
+// Recheck admission on the granted frequency, including after the speaker tone.
+static uint8_t p25t_grant_check(const radio_sm_t *sm, uint32_t hz)
+{
+	uint8_t why = tx_check(sm);
+	if (why != TXDENY_NONE) {
+		return why;
+	}
+	if (!p25t_tx_ok(hz)) {
+		return TXDENY_BAND;
+	}
+	if (!tx_limit_allows(hz)) {
+		tx_limit_refused(hz);
+		return TXDENY_INHIBIT;
+	}
+	return TXDENY_NONE;
+}
+
+#if CONFIG_BEEP
+#define P25_PERMIT_MAX_MS	(SIG_MAX_MS + 300u)	// allow for speaker lead-in and queued audio
+
+// Play the DMR permit once on the speaker and let it drain before keying the voice channel.
+static bool p25t_permit_wait(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->p25_permit_ms != 0) {
+		uint32_t held = now_ms - sm->p25_permit_ms;
+		return held < PERMIT_HOLD_MIN_MS || (held < P25_PERMIT_MAX_MS && permit_busy());
+	}
+	if (beep_level_now(sm) == 0 || !permit_play(sm) || !beep_busy()) {
+		return false;
+	}
+	sm->p25_permit_ms = now_ms != 0 ? now_ms : 1;
+	return true;
+}
+#endif
+
 // One inbound block: the transmit checks a channel's PTT has (the inhibit, the battery, a hardware option, the band),
 // then keyed for the burst alone. The view stays idle (no red LED, no TX timer); air_tick switches off at its end
 static void p25t_burst(radio_sm_t *sm, uint32_t hz)
@@ -7120,12 +7150,19 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 		uint32_t hz = 0;
 		uint8_t r = radio_p25_trunk_talk(&hz);
 		if (r == RADIO_P25T_GO) {
+			uint8_t why = sm->ptt ? p25t_grant_check(sm, hz) : TXDENY_NONE;
+#if CONFIG_BEEP
+			if (sm->ptt && why == TXDENY_NONE && p25t_permit_wait(sm, now_ms)) {
+				return;
+			}
+			sm->p25_permit_ms = 0;
+#endif
 			sm->p25_req = false;
 			if (!sm->ptt) {
 				radio_p25_trunk_talk_end();	// released meanwhile
-			} else if (!p25t_tx_ok(hz)) {
+			} else if (why != TXDENY_NONE) {
 				radio_p25_trunk_talk_end();
-				deny(sm, TXDENY_BAND);
+				deny(sm, why);
 			} else {
 				sm->p25_talk = true;
 				air_key(sm, now_ms, hz);
@@ -7137,6 +7174,9 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 			changed(sm);
 		} else if (r == RADIO_P25T_FAIL) {
 			sm->p25_req = false;
+#if CONFIG_BEEP
+			sm->p25_permit_ms = 0;
+#endif
 			radio_p25_trunk_ptt(false);
 			radio_p25_poll(&sm->view.p25);	// its twhy now
 			if (sm->ptt) {
@@ -7443,8 +7483,14 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 	}
 #if CONFIG_P25_TRUNK
 	if (radio_p25_trunked()) {
-		radio_p25_trunk_ptt(false);	// a request not granted yet is dropped
+		radio_p25_trunk_ptt(false);
+		if (sm->p25_req) {
+			radio_p25_trunk_talk_end();	// also return from a grant that arrived before keying
+		}
 		sm->p25_req = false;
+#if CONFIG_BEEP
+		sm->p25_permit_ms = 0;
+#endif
 	}
 #endif
 #if CONFIG_AIR

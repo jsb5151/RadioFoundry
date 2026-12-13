@@ -385,8 +385,11 @@ typedef struct {
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
-	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant
+	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant or permit tone
 	bool p25_talk;			// the transmission runs on the voice channel granted to us
+#if CONFIG_BEEP
+	uint32_t p25_permit_ms;		// start of the speaker tone before keying, 0 = no tone in progress
+#endif
 #endif
 #endif
 #if CONFIG_AIR_RAW
