@@ -383,6 +383,8 @@ On a radio that runs P25 trunking, a channel can belong to a P25 trunked system.
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
 Control-channel acquisition accepts both ordinary status broadcasts and explicit multi-block network/site status.
+If the system requires an explicit transmit frequency, the radio will not assume it can transmit on the receive frequency.
+When the system acknowledges a request, the radio waits for a decision. Wait for the grant before speaking.
 The configured system identity still has to match; receive-only operation never registers with the system.
 
 | Home says | What the radio is doing |

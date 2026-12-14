@@ -23,16 +23,13 @@ State:
 | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
 | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
 | TDMA (Phase 2) voice channels, receive ([p25-phase2.md](p25-phase2.md) 7.2) | yes, with `CONFIG_P25_PHASE2` | yes (`radioCoreTestP25T2`) | `test_p25_trunk_phase_mix`: Phase 1 and Phase 2 calls in turn, each followed and its speech played |
-| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, other multi-block message bodies | no | | |
+| Unit to unit calls out, emergency, deregistration, location registration, sending acknowledgments, roaming by signal level, other multi-block message bodies | no | | |
 
 The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
 check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
 also been checked by passive reception on a live system, without registration or affiliation.
-Every message layout of the transmit side comes from published descriptions, not a capture: 9 lists them.
-
-Sources: published descriptions of TIA-102.AABB (trunking control channel formats), TIA-102.AABC (trunking messages)
-and TIA-102.BAAA-A (the common air interface): test equipment application notes and public opcode references. Facts
-no source here confirmed are listed in 9; the code treats them conservatively.
+Section 9 lists the TIA-102 references checked against this implementation. Current changes to inbound length,
+acknowledgment handling and identifier decoding have only been tested on the host.
 
 ## 1. Units
 
@@ -44,7 +41,7 @@ block names the trunking formats.
 |---|---|
 | Block | 12 octets: 80 message bits and a CRC-CCITT over them (octets 10, 11) |
 | On air | each block as 196 bits of the rate 1/2 trellis code (the same code and interleave as a packet's), after the NID |
-| Unit length | the blocks, filled with null bits to the next status symbol: 1 block 180 symbols, 2 blocks 288, 3 blocks 360 |
+| Outbound TSDU length | the blocks, filled with null bits to the next status symbol: 1 block 180 symbols, 2 blocks 288, 3 blocks 360 |
 | Last block | bit 7 of octet 0 (LB). A TSDU holds at most three blocks |
 | Status symbols | as in every unit, one after each 70 information bits |
 
@@ -75,7 +72,7 @@ arguments. Bit positions below count from the first argument bit.
 | `0x3A` | RFSS status broadcast | LRA 8, flags 4, system 12, RFSS 8, site 8, channel 16, service class 8 | identity, view |
 | `0x3C` | adjacent site status broadcast | as `0x3A` | learn a control channel |
 | `0x39` | secondary control channel broadcast | RFSS 8, site 8, channel 16, class 8, channel 16, class 8 | learn a control channel |
-| `0x29` | secondary control channel broadcast, explicit | RFSS 8, site 8, channel (T) 16 | learn a control channel |
+| `0x29` | secondary control channel broadcast, explicit | RFSS 8, site 8, channel (T) 16, reserved 8, channel (R) 16, service class 8 | learn a control channel |
 | `0x38` | system service broadcast | services available 24, supported 24, priority 8 | view only |
 
 Service options: bit 7 emergency, bit 6 protected (encrypted), bit 5 duplex, bit 4 packet mode, bits 2-0 priority.
@@ -88,6 +85,7 @@ Answers to one unit, read when the transmit side is on (5):
 | `0x2C` | unit registration response | reserved 2, RV 2 @2, system 12 @4, unit ID 24 @16, address 24 @40 |
 | `0x28` | group affiliation response | LG 1 @0, reserved 5, GAV 2 @6, announcement group 16 @8, group 16 @24, target 24 @40 |
 | `0x27` | deny response | AIV 1 @0, EX 1 @1, service type 6 @2, reason 8 @8, additional information 24 @16, target 24 @40 |
+| `0x20` | network acknowledgment | AIV, EX, service type, additional information and target (AABC-E 6.2.1.1) |
 | `0x21` | queued response | as `0x27` |
 
 RV and GAV: 0 accepted, 1 failed (try again), 2 denied, 3 refused. The service type of a deny or queued response is the
@@ -104,20 +102,20 @@ Other multi-block bodies remain unsupported. The layouts follow figures 5 and 6 
 
 ### 2.1 Inbound requests
 
-A radio sends one block at a time, in a TSDU of one block (180 symbols), its status symbols "unknown"
+A standalone request ends after 158 symbols (316 bits including four status symbols set to "unknown").
+The transmitter omits the remainder of the slot from the symbol stream
 (`p25_isp_unit`). Inbound opcodes share numbers with outbound ones of another meaning; `p25_isp_parse` reads them.
 MFID `0x00`, LB set.
 
 | Opcode | Request | Fields sent (bit offsets in the arguments) |
 |---|---|---|
-| `0x2C` | unit registration request | reserved 8, WACN 20 @8, system 12 @28, unit ID 24 @40 |
-| `0x28` | group affiliation request | reserved 12, system 12 @12, group 16 @24, unit ID 24 @40 |
+| `0x2C` | unit registration request | emergency 1, capabilities 7, WACN 20 @8, system 12 @28, unit ID 24 @40 |
+| `0x28` | group affiliation request | emergency 1, reserved 11, system 12 @12, group 16 @24, unit ID 24 @40 |
 | `0x00` | group voice service request | service options 8 @0, reserved 16, group 16 @24, unit ID 24 @40 |
 
 The registration request carries the WACN and system ID the control channel names (or the configured ones). Service
-options are 0 (no emergency, clear, half duplex, priority 0). The affiliation request's reserved bits are 0; it
-carries no emergency flag. Its group and unit ID places were confirmed on a live control channel, which read them
-one octet early when they were packed at bits 16 and 32.
+options are 0 (no emergency, clear, half duplex, priority 0). The radio clears the emergency bit in both requests and sends zero capability bits.
+An earlier build placed the affiliation group and unit ID one octet early. A live system confirmed the corrected positions.
 
 ## 3. Channels to frequencies
 
@@ -142,7 +140,7 @@ off air; with `P25_FOLLOW_PLAN_ONLY` nothing is learned.
 
 Where the radio transmits (the inbound side of a channel) is its receive frequency plus the identifier's transmit
 offset. The `0x3D` form gives the offset in 250 kHz steps; the VHF/UHF (`0x34`) and TDMA (`0x33`) forms are taken in
-channel spacings (9). A programmed identifier's offset (`tx_offset_hz`) is kept in 250 kHz steps where it divides,
+channel spacings. A sign bit alone requires an explicit transmit frequency. An all-zero offset means simplex. A programmed identifier's offset (`tx_offset_hz`) is kept in 250 kHz steps where it divides,
 else in spacings; a programmed identifier with no offset takes the one the air gives. A control channel's inbound
 frequency is the configured `ctl[].tx_hz`, else its channel number (programmed, or from the network and RFSS status
 broadcasts) through the identifier table. A channel with no inbound frequency is not transmitted on.
@@ -231,11 +229,15 @@ Registration (`view.reg`, `P25_REG_*`):
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.
 
 Sending (`acc_tick`): a block goes out only after a block of the control channel was heard since the tune, so its
-status symbols are known; while the last status symbol of the last unit said the inbound channel is busy, it waits
+status symbols are known; while the last busy or idle marker indicated busy, it waits
 20 ms plus up to 60 ms at random and looks again (`view.inb_busy`). An unanswered block is sent again after 1 s plus
-100-400 ms at random, three sends in all. A deny or queued response must name the request's opcode and our unit.
+0–187 ms of random delay for the default slot time, three sends in all. A deny or queued response must name the request's opcode and our unit.
 An answer counts only for a request that went out at least once: a registration or affiliation response, a deny, a
 queued response or a grant heard while the request still waits for its turn is not ours and changes nothing.
+
+A matching network acknowledgment stops retries for that request. The follower waits up to 10 seconds for
+the outcome, using the existing queue timeout. A duplicate acknowledgment does not restart that timer.
+The acknowledgment alone never authorizes a call.
 
 PTT (`p25_follow_ptt`, `view.req`, `P25_REQ_*`):
 
@@ -371,27 +373,25 @@ a receiver never learns the system's identity: a file that answers all through g
 (`--reg-at 0:0:3 --aff-at 1:0:3 --grant-at 2:0:3`). The expect file gives each unit's symbol position. A file of 8192 symbols or fewer goes in the bench's request and can be repeated (`fsk4_bench.py tx --repeat`).
 `p25tool.py selftest` covers the answers and the inbound decode, as symbols and through the C4FM model.
 
-## 9. Not confirmed
+## 9. Standards review and remaining checks
 
-These come from no source available here, or from one only in part. The code treats each conservatively; a capture
-of a live control channel settles them.
+These checks cover selected fields and procedures for a Phase 1 subscriber. The host tests use the same
+implementation for several encoders and decoders. Independent interoperability and RF tests remain open.
 
-| Fact | What the code does |
-|---|---|
-| The block CRC: register starting at 0, the remainder inverted | as stated. A wrong guess fails every block, which a capture shows at once |
-| A TSDU or packet is padded with null bits to the next status symbol | as stated (180, 288, 360 symbols) |
-| MFID `0x01` uses the standard table | taken as the standard's |
-| The TDMA identifier's channel types: slots per carrier (types 0-2 one, 3 two, 4 four, others two) | only type 1 counts as FDMA; every other type is refused as TDMA |
-| The transmit offset's unit in the VHF/UHF and TDMA forms | taken as channel spacings; the `0x3D` form as 250 kHz. A programmed identifier's offset is used where given |
-| The sense of the transmit offset's sign bit (1: above) | as stated |
-| The inbound request layouts (2.1): field order and reserved bits of `0x2C`, `0x28`, `0x00` | as stated; a capture of another radio, or the site's answers, settles them |
-| The answer layouts (2): registration, affiliation, deny and queued responses | as stated; an answer that doesn't name our unit is ignored, so a wrong guess shows as no answer (`timeouts`) |
-| A grant answering our request is `0x00` with our unit as the source | as stated; the explicit form or another source is not taken as ours |
-| When a subscriber may send on the inbound channel: after an idle status symbol, how long after it, and the random wait | after a block heard since the tune, not while the last status symbol says busy; waits as in 5 |
-| The response timer, resend count and registration backoff a site expects | 1 s, three sends, 10 s to 60 s |
-| A one-block inbound TSDU's status symbols: "unknown" | as stated |
-| Whether a site needs the affiliation's announcement group, or a registration's address, kept for later requests | not kept |
-| The explicit secondary control channel form's layout | only its channel (T) is read |
-| The system service broadcast's layout | view only |
-| The four flag bits ahead of the system ID in RFSS and adjacent site status | kept as sent, not used |
-| The multi-block packet header: format in octet 0, SAP in octet 1, MFID in octet 2, blocks to follow in octet 6, opcode in octet 7 | recognized and counted; one-block explicit network/RFSS bodies also validated and decoded |
+| Area | Reference | Result |
+|---|---|---|
+| Block CRC | AABB-A 5.1, BAAA-B 5.2 | The 80-bit input, polynomial, final inversion and byte order match. |
+| Single-block inbound packet vs. continuous outbound packet | AABB-A 4.3 and 5, AABD-B 4.1.2.1 | Four inbound status symbols. The last block ends at symbol 158. The continuous outbound unit lasts 180 symbols. |
+| Manufacturer IDs | AABB-A 5.1 | Standard messages use 0 or 1. |
+| Channel type | AABC-E 2.3.40 | Types 0–5 use 1, 1, 1, 2, 4 and 2 slots. Ignore reserved types. Slot count alone does not establish modulation support. |
+| Offset units and direction | AABC-E 2.3.35, 2.3.36, 2.3.41 | See section 3. The sign bit selects the higher transmit frequency for nonzero magnitudes. |
+| Subscriber requests | AABC-E 4.1.1, 6.1.9.1, 6.1.16 | Section 2.1 covers routine abbreviated messages. |
+| Network responses | AABC-E 6.2.1.1, 6.2.5, 6.2.8.1, 6.2.14, 6.2.21.1 | The abbreviated fields are implemented. AABD-B 3.7 governs retry suppression. |
+| Initial group grant | AABC-E 4.2.1.1, AABD-B 4.2 | Require our own matching grant. Updates alone do not permit initial transmission. |
+| Site flags, service class and service information | AABC-E 6.2.2, 6.2.15, 6.2.19, 6.2.28 | Explicit secondary service class is in octet 9. The follower retains site flags but does not implement every associated procedure. |
+| Multi-block headers | AABB-A 6.1 | Only selected network and RFSS status bodies are handled. |
+
+Open items include slot-boundary scheduling and actual RF start and tail times (AABD-B 4.1.1.2–4.1.3),
+reacquisition after retries, assigned working addresses, announcement group handling and release before a grant.
+The radio task polls on a 10 ms tick. Its busy indication and random delay alone cannot guarantee slot alignment.
+Measure receive readiness after grants separately from the time spent playing a local permit tone (AABD-B 3.3, 4.2, 17).

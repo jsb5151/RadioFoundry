@@ -14,6 +14,7 @@ _Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its
 #define IDEN_PROG	0x02	// programmed: never replaced off air
 #define IDEN_TDMA	0x04
 #define IDEN_OFF	0x08	// the transmit offset is known
+#define IDEN_FIXED_OFF	0x20	// offset set by the codeplug
 #define IDEN_OFF_STEP	0x10	// ... in channel spacings, else in 250 kHz units
 
 #define NO_OP		0xFF	// acc.pend: nothing waiting
@@ -81,7 +82,10 @@ static void iden_learn(p25_follow_t *f, const p25_iden_air_t *a)
 		return;
 	if (i->flags & IDEN_PROG) {
 		// A programmed identifier without a transmit offset takes the one off air (only that)
-		if (!(i->flags & IDEN_OFF)) {
+		if (!(i->flags & IDEN_FIXED_OFF)) {
+			i->flags &= (uint8_t)~(IDEN_OFF | IDEN_OFF_STEP);
+			if (a->explicit_tx)
+				return;
 			i->tx_off = a->tx_off;
 			i->flags |= (uint8_t)(IDEN_OFF | (a->form == P25_OP_IDEN_UP ? 0 : IDEN_OFF_STEP));
 		}
@@ -94,9 +98,9 @@ static void iden_learn(p25_follow_t *f, const p25_iden_air_t *a)
 	i->spacing5 = (uint16_t)spacing5;
 	i->slots = a->slots ? a->slots : 1;
 	// The transmit offset: the general form's unit is 250 kHz, the VHF/UHF and TDMA forms' the channel spacing
-	// (unconfirmed, docs/spec/p25-trunking.md 9)
+	// (AABC-E 2.3.35, 2.3.36 and 2.3.41)
 	i->tx_off = a->tx_off;
-	i->flags = (uint8_t)(IDEN_VALID | IDEN_OFF | (a->form == P25_OP_IDEN_UP ? 0 : IDEN_OFF_STEP) |
+	i->flags = (uint8_t)(IDEN_VALID | (a->explicit_tx ? 0 : IDEN_OFF) | (a->form == P25_OP_IDEN_UP ? 0 : IDEN_OFF_STEP) |
 			     (a->tdma ? IDEN_TDMA : 0));
 	f->view.idens |= (uint16_t)(1u << (a->id & 15));
 }
@@ -360,6 +364,7 @@ static void acc_queue(p25_follow_t *f, uint8_t op, uint32_t now, uint32_t wait)
 	f->acc.pend = op;
 	f->acc.tries = 0;
 	f->acc.sent = false;
+	f->acc.acked = false;
 	f->acc.t_next = now + wait;
 }
 
@@ -367,6 +372,7 @@ static void acc_drop(p25_follow_t *f)
 {
 	f->acc.pend = NO_OP;
 	f->acc.sent = false;
+	f->acc.acked = false;
 }
 
 // A blocked system (p25_wacn_no_tx, p25_sysid_no_tx): the transmit side goes silent until p25_follow_begin, whatever
@@ -527,7 +533,7 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 	if (a->pend == NO_OP)
 		return;
 	if (a->sent) {
-		bool queued = f->view.req == P25_REQ_QUEUED;
+		bool queued = a->acked || f->view.req == P25_REQ_QUEUED;
 
 		if (!elapsed(now, a->t_sent, queued ? P25_ACC_QUEUE_MS : P25_ACC_ANSWER_MS))
 			return;
@@ -536,7 +542,7 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 			return;
 		}
 		a->sent = false;
-		a->t_next = now + P25_ACC_GAP_MS + acc_rand(f, 3 * P25_ACC_GAP_MS);
+		a->t_next = now + acc_rand(f, P25_ACC_RETRY_SPAN_MS);
 		return;
 	}
 	// Sent only after a block of this channel was heard since the tune, so its status symbols are known
@@ -601,11 +607,23 @@ static void acc_block(p25_follow_t *f, const p25_tsbk_t *m, uint32_t now)
 			denied(f, P25_ISP_GRP_AFF_REQ, m->u.aff.gav);
 		}
 		break;
+	case P25_TSBK_ACK:
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
 		// The answer names the request by its opcode
 		if (m->u.rsp.dst != c->unit_id || a->pend == NO_OP || !acc_asked(f, m->u.rsp.svc))
 			return;
+		if (m->kind == P25_TSBK_ACK) {
+			// AABD-B 3.7: wait for the final answer. A duplicate must not extend the wait.
+			if (m->u.rsp.aiv && m->u.rsp.ex &&
+			    m->u.rsp.info != ((f->view.wacn << 12) | f->view.sysid))
+				return;
+			if (!a->acked) {
+				a->acked = a->sent = true;
+				a->t_sent = now;
+			}
+			return;
+		}
 		if (m->kind == P25_TSBK_QUEUED) {
 			if (a->pend == P25_ISP_GRP_V_REQ) {
 				count8(&f->view.queued);
@@ -761,6 +779,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	}
 	case P25_TSBK_REG_RSP:
 	case P25_TSBK_AFF_RSP:
+	case P25_TSBK_ACK:
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
 		if (tx_on(f))
@@ -801,11 +820,11 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 		if (p->tx_off_hz && p->tx_off_hz % 250000 == 0 && p->tx_off_hz / 250000 <= INT16_MAX &&
 		    p->tx_off_hz / 250000 >= -INT16_MAX) {
 			i->tx_off = (int16_t)(p->tx_off_hz / 250000);
-			i->flags |= IDEN_OFF;
+			i->flags |= IDEN_OFF | IDEN_FIXED_OFF;
 		} else if (p->tx_off_hz && p->tx_off_hz % (int32_t)p->spacing_hz == 0 &&
 			   p->tx_off_hz / (int32_t)p->spacing_hz <= INT16_MAX && p->tx_off_hz / (int32_t)p->spacing_hz >= -INT16_MAX) {
 			i->tx_off = (int16_t)(p->tx_off_hz / (int32_t)p->spacing_hz);
-			i->flags |= IDEN_OFF | IDEN_OFF_STEP;
+			i->flags |= IDEN_OFF | IDEN_OFF_STEP | IDEN_FIXED_OFF;
 		}
 		f->view.idens |= (uint16_t)(1u << n);
 	}
@@ -872,9 +891,15 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		uint8_t n = u->nsyms <= p25_blocks_syms(1) ? 1 : u->nsyms <= p25_blocks_syms(2) ? 2 : 3;
 		uint16_t nss = (uint16_t)(u->nsyms / 36);
 
-		// The site's status symbols say whether its inbound channel is busy: the last one of the unit counts
-		if (nss)
-			f->acc.busy = p25_status_get(u->air, (uint16_t)(nss - 1)) == P25_SS_BUSY;
+		// Interstitial UNKNOWN symbols do not cancel a BUSY indication (AABD-B 4.1.1.2).
+		while (nss) {
+			uint8_t ss = p25_status_get(u->air, --nss);
+
+			if (ss == P25_SS_BUSY || ss == P25_SS_IDLE) {
+				f->acc.busy = ss == P25_SS_BUSY;
+				break;
+			}
+		}
 
 		for (uint8_t k = 0; k < n && !f->tuning; k++) {
 			bool good = p25_block_get(u->air, k, blk) >= 0;

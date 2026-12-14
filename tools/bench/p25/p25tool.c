@@ -451,7 +451,7 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 		die("--grant TG:CH[:SRC[:SVC]] (CH in hex)", opt(o, "--grant"));
 	if (!e || nac > 0xFFF || wacn > 0xFFFFF || sysid > 0xFFF || units < 1 || units > 100000 || base <= 0 ||
 	    base / 5 > 0xFFFFFFFFl || spacing <= 0 || spacing % 125 || spacing / 125 > 1023 || tx_off % 250000 ||
-	    tx_off / 250000 > 8191 || tx_off / 250000 < -8191)
+	    tx_off / 250000 > 255 || tx_off / 250000 < -255)
 		die("an option is out of range", NULL);
 	if (g_tg >= 0) {
 		ans[0].on = true;
@@ -654,7 +654,7 @@ static void frame_hook(const air_frame_t *f, void *ctx)
 }
 
 static const char *const KIND[] = { "other", "mfr", "grant", "iden", "net", "rfss", "adj", "sccb", "sys_srv", "reg_rsp",
-				     "aff_rsp", "deny", "queued" };
+				     "aff_rsp", "deny", "queued", "ack" };
 
 static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 {
@@ -702,6 +702,10 @@ static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 	case P25_TSBK_AFF_RSP:
 		fprintf(f, ",\"global\":%s,\"gav\":%u,\"ann\":%u,\"tg\":%u,\"dst\":%u", m.u.aff.global ? "true" : "false",
 			m.u.aff.gav, m.u.aff.ann, m.u.aff.tg, m.u.aff.dst);
+		break;
+	case P25_TSBK_ACK:
+		fprintf(f, ",\"aiv\":%s,\"ex\":%s,\"svc\":%u,\"info\":%u,\"dst\":%u", m.u.rsp.aiv ? "true" : "false",
+			m.u.rsp.ex ? "true" : "false", m.u.rsp.svc, m.u.rsp.info, m.u.rsp.dst);
 		break;
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:

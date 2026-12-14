@@ -44,6 +44,7 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 #define P25_OP_GRP_V_UPDT_EXP	0x03
 #define P25_OP_UU_V_GRANT	0x04
 #define P25_OP_UU_V_UPDT	0x06
+#define P25_OP_ACK_RSP_FNE	0x20
 #define P25_OP_QUE_RSP		0x21
 #define P25_OP_DENY_RSP		0x27
 #define P25_OP_GRP_AFF_RSP	0x28
@@ -78,6 +79,7 @@ enum {
 	P25_TSBK_AFF_RSP,	// group affiliation response: aff
 	P25_TSBK_DENY,		// deny response: rsp
 	P25_TSBK_QUEUED,	// queued response: rsp
+	P25_TSBK_ACK,		// acknowledgement from the network: rsp
 };
 
 // The answer values of a registration and an affiliation response
@@ -103,7 +105,8 @@ typedef struct {
 	uint8_t type;		// the TDMA form's channel type (0-15), else 0
 	uint32_t base;		// x 5 Hz
 	uint16_t spacing;	// x 125 Hz
-	int16_t tx_off;		// x 250 kHz, signed (the VHF/UHF form's unit is unverified: kept as sent)
+	bool explicit_tx;	// no offset, transmit frequency must be designated separately
+	int16_t tx_off;		// signed, in 250 kHz steps or channel spacings
 	uint16_t bw_khz8;	// bandwidth x 125 Hz, 0 unknown
 } p25_iden_air_t;
 
