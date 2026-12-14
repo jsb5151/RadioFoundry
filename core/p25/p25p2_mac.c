@@ -65,15 +65,19 @@ static const uint8_t msg_tab[][2] = {
 
 uint8_t p25p2_msg_len(const uint8_t *m, uint8_t avail)
 {
-	uint8_t op = m[0], len = 0;
+	uint8_t op, len = 0;
 
 	if (!avail)
 		return 0;
+	op = m[0];
 	if (op == P25P2_MSG_NULL)
 		return avail;
-	if ((op >> 6) == 2)		// manufacturer's: its length in the third octet (BBAC-1 8.3.1.37)
+	if ((op >> 6) == 2) {
+		// BBAD-A 3.36 and 4.11: the length includes the three header octets.
 		len = avail >= 3 ? (uint8_t)(m[2] & 0x3F) : 0;
-	else if (op == 0x12)		// individual paging: 1 to 4 units (tables 8-4, 8-5)
+		if (len < 3)
+			return 0;
+	} else if (op == 0x12)		// individual paging (BBAD-A tables 6 and 7)
 		len = avail >= 2 ? (uint8_t)(5 + 3 * (m[1] & 3)) : 0;
 	else if (op == 0x11)
 		len = avail >= 2 ? (uint8_t)(4 + 2 * (m[1] & 3)) : 0;
@@ -151,8 +155,8 @@ void p25p2_pdu_parse(const uint8_t *pdu, bool facch, p25p2_pdu_info_t *info,
 		info->have_alg = info->have_src = true;
 		info->have_dst = info->dst != 0;	// an individual call's PTT names no group
 		break;
-	case P25P2_MAC_END_PTT:	// the color code at 2..3, source and group as in the PTT (figures 8-8, 8-9)
-		info->cc = (uint16_t)((pdu[2] & 15) << 8 | pdu[3]);
+	case P25P2_MAC_END_PTT:	// BBAD-A 2.3.3.2, figures 14 and 15
+		info->cc = (uint16_t)((pdu[1] & 15) << 8 | pdu[2]);
 		info->src = get24(pdu + 13);
 		info->dst = get16(pdu + 16);
 		info->group = info->dst != 0;

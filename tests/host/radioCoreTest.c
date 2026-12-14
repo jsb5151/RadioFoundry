@@ -9309,8 +9309,8 @@ static void p2_pdu(uint8_t *pdu, uint8_t type)
 		pdu[7] = (uint8_t)1001;
 	} else if (type == P2_END) {
 		pdu[0] = P25P2_MAC_END_PTT << 5 | P25P2_OFFSET_NONE << 2;
-		pdu[2] = (uint8_t)(TS_NAC >> 8);
-		pdu[3] = (uint8_t)TS_NAC;
+		pdu[1] = (uint8_t)(TS_NAC >> 8);
+		pdu[2] = (uint8_t)TS_NAC;
 		memset(pdu + 13, 0xFF, 3);
 		pdu[17] = 201;
 	} else {

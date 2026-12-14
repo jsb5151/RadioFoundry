@@ -42,12 +42,10 @@ uint64_t p25p2_isch_encode(uint16_t info)
 
 int p25p2_isch_decode(uint64_t w, uint16_t *info, uint8_t *errs)
 {
-	uint8_t best = 41, ds = pop40(w ^ P25P2_S_ISCH), dc = pop40(w ^ P25P2_S_ISCH_CCH);
+	uint8_t best = 41, ds = pop40(w ^ P25P2_S_ISCH);
 	uint16_t bi = 0;
 	uint64_t cw = ISCH_OFFSET;
 
-	if (dc < ds)
-		ds = dc;
 	// Every codeword in Gray code order: one row in or out per step
 	for (uint16_t g = 0; g < 512; g++) {
 		uint8_t d;

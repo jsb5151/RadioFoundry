@@ -31,9 +31,6 @@ static inline uint8_t p25p2_lch_of(uint8_t pos)
 // ── ISCH (BBAC 5.5): 40 bits, the first on air the most significant. A burst ends with bits 39..20 and the next
 // opens with 19..0. Either the S-ISCH sync, or an I-ISCH: 9 information bits in a (40,9,16) code ──
 #define P25P2_S_ISCH		0x575D57F7FFull	// +3 +3 +3 -3 +3 +3 -3 +3 +3 +3 +3 -3 -3 -3 +3 -3 -3 -3 -3 -3
-// The other S-ISCH of BBAC-1 table 5-1 (a control channel's, informative). Taken as a sync too: the table's column
-// headings leave which is which unclear, and both are 14 bits from every I-ISCH and 12 from each other
-#define P25P2_S_ISCH_CCH	0xFFDFD575D5ull
 #define P25P2_ISCH_CORRECT	6		// bit errors a decode takes
 
 // I-ISCH information bits

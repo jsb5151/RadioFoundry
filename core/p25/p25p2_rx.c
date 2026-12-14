@@ -312,7 +312,7 @@ const air_mode_t p25p2_air_mode = {
 		.timing = AIR_TIMING_CONTINUOUS,
 		.bw = RADIO_BW_12K5,
 		.sync_any_syms = 3 * P25P2_BURST_SYMS,	// S-ISCHs are at most three bursts apart
-		.nsyncs = 2,
+		.nsyncs = 1,
 		.sync = {
 			{
 				.id = 0,
@@ -320,13 +320,6 @@ const air_mode_t p25p2_air_mode = {
 				.max_errs = 2,
 				.frame_at = P25P2_ISCH_SYMS,	// it ends 10 symbols into the burst
 				.syms = { 0x57, 0x5D, 0x57, 0xF7, 0xFF },
-			},
-			{
-				.id = 1,
-				.nsyms = 20,
-				.max_errs = 2,
-				.frame_at = P25P2_ISCH_SYMS,
-				.syms = { 0xFF, 0xDF, 0xD5, 0x75, 0xD5 },
 			},
 		},
 	},

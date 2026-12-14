@@ -53,26 +53,23 @@ static uint64_t levels_to_bits(const int *lv, int n)
 	return v;
 }
 
-// ── Syncs: BBAC-1 table 5-1 ──
+// ── Syncs: BBAC-A table 11 ──
 static void testSyncs(void)
 {
 	static const int s_isch[20] = { 3, 3, 3, -3, 3, 3, -3, 3, 3, 3, 3, -3, -3, -3, 3, -3, -3, -3, -3, -3 };
-	static const int s_isch_cch[20] = { -3, -3, -3, -3, -3, 3, -3, -3, -3, 3, 3, 3, 3, -3, 3, 3, -3, 3, 3, 3 };
 	static const int s_oemi[21] = { -3, -3, -3, -3, 3, 3, 3, 3, 3, -3, 3, -3, 3, -3, -3, 3, 3, -3, -3, 3, 3 };
 	uint64_t pat = 0;
+	uint16_t info;
+	uint8_t errs;
 
 	CHECK(levels_to_bits(s_isch, 20) == P25P2_S_ISCH, "S-ISCH");
-	CHECK(levels_to_bits(s_isch_cch, 20) == P25P2_S_ISCH_CCH, "S-ISCH (control channel)");
+	CHECK(p25p2_isch_decode(0xFFDFD575D5ull, &info, &errs) == P25P2_ISCH_NONE, "reject legacy alternate sync");
 	CHECK(levels_to_bits(s_oemi, 21) == P25P2_S_OEMI_SYNC, "S-OEMI sync");
-	// The framer's patterns are the same
-	for (int s = 0; s < 2; s++) {
-		const air_sync_t *y = &p25p2_air_mode.profile.sync[s];
+	const air_sync_t *y = &p25p2_air_mode.profile.sync[0];
 
-		pat = 0;
-		for (int i = 0; i < y->nsyms; i++)
-			pat = pat << 2 | air_sym_get(y->syms, (uint16_t)i);
-		CHECK(pat == (s ? P25P2_S_ISCH_CCH : P25P2_S_ISCH) && y->frame_at == 10, "framer pattern %d", s);
-	}
+	for (int i = 0; i < y->nsyms; i++)
+		pat = pat << 2 | air_sym_get(y->syms, (uint16_t)i);
+	CHECK(p25p2_air_mode.profile.nsyncs == 1 && pat == P25P2_S_ISCH && y->frame_at == 10, "framer sync");
 }
 
 // ── I-ISCH: BBAC table 5-4 and the offset C0 ──
@@ -110,7 +107,7 @@ static void testIsch(void)
 		}
 	CHECK(dmin == 16, "I-ISCH minimum distance %d", dmin);
 	for (int a = 0; a < 512; a++) {
-		CHECK(pop64(cw[a] ^ P25P2_S_ISCH) >= 14 && pop64(cw[a] ^ P25P2_S_ISCH_CCH) >= 14, "S-ISCH near %d", a);
+		CHECK(pop64(cw[a] ^ P25P2_S_ISCH) >= 14, "S-ISCH near %d", a);
 	}
 	// Every word with up to six errors decodes to its own information; the S-ISCH with as many is a sync
 	for (int t = 0; t < 4000; t++) {
@@ -123,7 +120,7 @@ static void testIsch(void)
 			w ^= 1ull << (rng() % 40);
 		if (p25p2_isch_decode(w, &info, &errs) != P25P2_ISCH_INFO || info != v)
 			wrong++;
-		w = (t & 1 ? P25P2_S_ISCH : P25P2_S_ISCH_CCH);
+		w = P25P2_S_ISCH;
 		for (int e = 0; e < ne; e++)
 			w ^= 1ull << (rng() % 40);
 		if (p25p2_isch_decode(w, &info, &errs) != P25P2_ISCH_SYNC)
@@ -461,8 +458,8 @@ static void pdu_simple(uint8_t *pdu, uint8_t opcode)
 	memset(pdu, 0, P25P2_PDU_BYTES);
 	pdu[0] = (uint8_t)(opcode << 5 | P25P2_OFFSET_NONE << 2);
 	if (opcode == P25P2_MAC_END_PTT) {
-		pdu[2] = 0x02;
-		pdu[3] = 0x93;
+		pdu[1] = 0x02;
+		pdu[2] = 0x93;
 		memset(pdu + 13, 0xFF, 3);
 		pdu[16] = 0;
 		pdu[17] = 100;
@@ -908,12 +905,28 @@ static void testMac(void)
 		CHECK(p25p2_msg_len(page, 20) == 11 && p25p2_msg_len(nul, 9) == 9 && p25p2_msg_len(unknown, 9) == 0,
 		      "paging, null, unknown");
 	}
+	for (unsigned n = 0; n <= 3; n++) {
+		uint8_t msg[] = { 0x85, 0x90, (uint8_t)n };
+
+		CHECK(p25p2_msg_len(msg, 3) == (n == 3 ? 3 : 0), "manufacturer length %u", n);
+	}
+	pdu_simple(pdu, P25P2_MAC_IDLE);
+	pdu[1] = 0x85;
+	pdu[2] = 0x90;
+	pdu[3] = 2;	// Invalid length must not become a unit-to-unit message opcode.
+	p25p2_pdu_parse(pdu, true, &in, NULL, NULL);
+	CHECK(!in.have_src && !in.have_dst, "stop at short manufacturer message");
 	pdu_ptt(pdu, 0x80, 0x112233, 0);
 	p25p2_pdu_parse(pdu, true, &in, NULL, NULL);
 	CHECK(in.have_alg && in.algid == 0x80 && in.kid == 0x1234 && in.src == 0x112233 && !in.have_dst, "PTT, no group");
 	pdu_simple(pdu, P25P2_MAC_END_PTT);
 	p25p2_pdu_parse(pdu, true, &in, NULL, NULL);
 	CHECK(in.cc == 0x293 && !in.have_src && in.dst == 100, "END_PTT");
+	pdu[1] = 0xFA;
+	pdu[2] = 0xBC;
+	pdu[3] = 0xDE;
+	p25p2_pdu_parse(pdu, true, &in, NULL, NULL);
+	CHECK(in.cc == 0xABC, "FACCH end ignores adjacent reserved bits");
 	// The signaling payload's round trip, with errors up to the code's capacity
 	for (int facch = 0; facch < 2; facch++) {
 		int bad = 0;

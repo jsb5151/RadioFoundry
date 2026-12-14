@@ -74,7 +74,7 @@ ISCH: 40 bits, either the S-ISCH sync or an I-ISCH. The I-ISCH carries 9 bits in
 
 The ISCH ahead of a burst is that burst's. I-ISCHs open bursts 0, 1, 4, 5, 8 and 9 (burst = 4 x location +
 channel); S-ISCHs open bursts 2, 3, 6, 7, 10 and 11. The decoder searches all 512 codewords and takes the nearest
-within 6 bits (the distance is 16). Both S-ISCH patterns of BBAC-1 table 5-1 are taken as the sync (8).
+within 6 bits (the distance is 16). The framer and decoder use the S-ISCH sequence in BBAC-A table 11.
 
 DUID: an (8,4,4) code over 4 bits, dibits at symbols 10, 47, 132 and 169, most significant first. One bit error is
 corrected. Values read: 0 four voice frames (4V), 6 two voice frames (2V), 15 FACCH, 9 FACCH scrambled, 12 SACCH,
@@ -210,18 +210,17 @@ off" for reason 3. The debug link's `p25_trunk` section adds `p25t.tdma_rx` (1: 
 `p25t.slot` (255: none), `p25t.p2_why` (the reason above) and, with the switch, the engine's counters
 (`p25t.p2_bursts` ... `p25t.p2_calls`, [debuglink.md](debuglink.md) 3.7).
 
-## 8. Choices where the standard is unclear
+## 8. Implementation notes
 
 | Point | Choice |
 |---|---|
 | The scrambler's jump matrix, printed "SH(243)" | read as SH(2^43); the register here matches all 44 rows of that matrix (host test) |
 | The first bit of the sequence | the seed's bit 43, before the first shift |
 | Which ISCH belongs to which burst | the one ahead of the burst: the start of the superframe is the first I-ISCH symbol of a burst (BBAC 3.4.2), slots are "preceded by" their I-ISCH, and the inverted bursts get the S-ISCH |
-| The two S-ISCH patterns of BBAC-1 table 5-1 | both taken as the sync; the column headings leave unclear which one the voice channel sends |
-| MAC_END_PTT color code | the low 12 bits of octets 2 and 3 |
+| MAC_END_PTT color code | the low 12 bits of octets 1 and 2, counting the header as octet 0 (BBAD-A 2.3.3.2) |
 | A CRC on voice bursts | none: the vocoder's own FEC judges each frame |
 | Codes shared by an inbound request and an outbound message | the outbound message's length |
-| The manufacturer's message length | the length octet (BBAC-1 8.3.1.37) |
+| The manufacturer's message length | the low six bits of the third octet include the three header octets (BBAD-A 3.36 and 4.11) |
 
 ## 9. Not written
 
