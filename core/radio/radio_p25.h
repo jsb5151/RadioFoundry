@@ -182,6 +182,9 @@ bool radio_p25_in_force(radio_p25_settings_t *out);
 bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id);
 void radio_p25_end(void);
 bool radio_p25_running(void);
+void radio_p25_monitor(bool held);
+bool radio_p25_bad_id(void);
+bool radio_p25_busy(void);
 // The engine runs a trunked channel (P25T, CONFIG_P25_TRUNK): the follower tunes
 bool radio_p25_trunked(void);
 void radio_p25_retuned(void);

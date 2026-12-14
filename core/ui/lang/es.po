@@ -2438,6 +2438,11 @@ msgid "F7F is for repeaters"
 msgstr "F7F es para repetidores"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_P25_ID_MAX"
+msgid "P25 IDs go up to 9999999"
+msgstr "ID P25 hasta 9999999"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
 msgid "Not changed: 0 to 495, steps of 15"
 msgstr "Sin cambio: 0 a 495, pasos de 15"
@@ -4063,6 +4068,11 @@ msgid "SFR CW ID"
 msgstr "ID CW SFR"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_BUSY_LOCK"
+msgid "P25 busy lockout"
+msgstr "Bloqueo P25 ocupado"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "Tipo clave"
@@ -4983,6 +4993,11 @@ msgid "Hotspot mode: PTT off"
 msgstr "Modo hotspot: sin PTT"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_P25_ID"
+msgid "Invalid P25 ID"
+msgstr "ID P25 no válido"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_DMR_ID"
 msgid "No DMR ID in codeplug"
 msgstr "Sin ID DMR en codeplug"
@@ -5106,6 +5121,11 @@ msgstr "Suelta PTT y reintenta"
 msgctxt "HOTSPOT_HINT_OK_STOPS"
 msgid "OK stop hotspot"
 msgstr "OK detiene el hotspot"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_P25_ID"
+msgid "Check unit and contact IDs"
+msgstr "Revise ID de unidad y contacto"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_SET_DMR_ID"

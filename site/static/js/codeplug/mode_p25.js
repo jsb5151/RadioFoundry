@@ -8,7 +8,7 @@ import { u8, u16, u24, u32, s8, put16, put24, put32, grow } from "./modebytes.js
 
 export const NAC_DEFAULT = 0x293, NAC_ANY = 0xF7E, NAC_REPEAT_ANY = 0xF7F, NAC_SET = 0x8000;
 export const UNIT_MAX = 0xFFFFFE;
-// Above this the editor warns: unit IDs this long are unusual (the standard's range is not checked here)
+// Conventional subscriber limit. Shared settings may also serve a trunked system.
 export const UNIT_WARN = 9999999;
 export const WACN_ANY = 0xFFFFFF, SYSID_ANY = 0xFFFF, P25_UNKNOWN = 0xFF;
 // Network IDs the radio never transmits on: WACN BEE00..BEEFF, system ID 00A. The firmware enforces it and these
@@ -83,8 +83,14 @@ export const p25Kind = {
 		{ ...nacFieldDef("rxNac", "editor.p25.rx_nac"), blank: NAC_DEFAULT, help: "editor.p25.nac_any" },
 		{ ...nacFieldDef("txNac", "editor.p25.tx_nac"), blank: (p) => (p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac) },
 	],
-	validate(c, p, problem) {
+	validate(c, p, problem, model) {
 		tgRange(c, problem);
+		if (c.tagTx) {
+			const own = c.dmrId || model?.modeSettings?.[2]?.unitId || model?.general.dmrId;
+			if (own > UNIT_WARN) problem.err("dmrId", "p25_conv_id");
+			if (c.contact?.type === "private" && !(c.contact.id >= 1 && c.contact.id <= UNIT_WARN))
+				problem.err("contact", "p25_conv_id");
+		}
 		if (p.rxNac === NAC_REPEAT_ANY) problem.err("rxNac", "p25_nac_repeat");
 		if (p.txNac === NAC_ANY || p.txNac === NAC_REPEAT_ANY) problem.err("txNac", "p25_nac_any_tx");
 	},

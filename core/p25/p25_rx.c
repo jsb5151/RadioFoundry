@@ -55,6 +55,23 @@ static uint16_t blocks_head(const air_frame_t *f, uint8_t duid)
 }
 #endif
 
+// Conventional repeater access (BAAD-B 4.1). Ignore direct/unknown indications. A
+// busy decision can arrive with the NID, before the complete voice unit is available.
+static void access_status(p25_rx_t *rx, const air_frame_t *f)
+{
+#if CONFIG_P25_TRUNK
+	if (rx->trunk)
+		return;
+#endif
+	for (uint16_t i = f->nsyms / 36; i; --i) {
+		uint8_t ss = p25_status_get(f->hard, i - 1);
+		if (ss == P25_SS_BUSY || ss == P25_SS_IDLE) {
+			rx->access = ((rx->access + 4u) & ~3u) | ss;
+			break;
+		}
+	}
+}
+
 static uint16_t rx_head(const air_frame_t *f, void *ctx)
 {
 	p25_rx_t *rx = ctx;
@@ -84,7 +101,9 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	}
 #endif
 	if (errs >= 0 && (n = p25_unit_syms(duid)) != 0) {
-		if (rx->nac != P25_NAC_ANY && nac != rx->nac)
+		if (rx->nac == P25_NAC_ANY || nac == rx->nac)
+			access_status(rx, f);
+		else if (!rx->monitor)
 			return 0;	// another system on the channel
 		rx->cur_nac = nac;
 		rx->cur_duid = duid;
@@ -108,6 +127,8 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	p25_rx_t *rx = ctx;
 	p25_rx_unit_t u;
 
+	if (rx->cur_errs >= 0 && (rx->nac == P25_NAC_ANY || rx->cur_nac == rx->nac))
+		access_status(rx, f);
 	u.duid = rx->cur_duid;
 	u.nac = rx->cur_nac;
 	u.nid_errs = rx->cur_errs;
@@ -163,6 +184,8 @@ const air_mode_t p25_air_mode = {
 void p25_rx_init(p25_rx_t *rx, uint16_t nac, void (*unit)(const p25_rx_unit_t *u, void *ctx), void (*lost)(void *ctx),
 		 void *ctx)
 {
+	rx->access = 0;
+	rx->monitor = false;
 	rx->nac = nac;
 	rx->unit = unit;
 	rx->lost = lost;

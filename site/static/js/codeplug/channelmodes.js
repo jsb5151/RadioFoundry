@@ -497,7 +497,7 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 		}
 		if (typeof c.fallback === "number") warn("channels", c, "fallback", "mode_fallback_stale", { number: c.fallback });
 		else if (c.fallback?.kind) warn("channels", c, "fallback", "mode_fallback_kind");
-		mod.validate?.(c, c.params, { err: (f, code, p = {}) => err("channels", c, f, code, p), warn: (f, code, p = {}) => warn("channels", c, f, code, p) });
+		mod.validate?.(c, c.params, { err: (f, code, p = {}) => err("channels", c, f, code, p), warn: (f, code, p = {}) => warn("channels", c, f, code, p) }, m);
 		// a module says whether the channel transmits encrypted or scrambled (encryptsTx)
 		if (mod.encryptsTx?.(c, c.params) && kindTx(c) && amateurFreq(c.txHz)) warn("channels", c, "txHz", "crypto_amateur");
 	}

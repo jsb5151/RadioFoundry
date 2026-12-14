@@ -2440,6 +2440,11 @@ msgid "F7F is for repeaters"
 msgstr "F7F 仅用于中继台"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_P25_ID_MAX"
+msgid "P25 IDs go up to 9999999"
+msgstr "P25 ID 最大为 9999999"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
 msgid "Not changed: 0 to 495, steps of 15"
 msgstr "未改：0 到 495，步进 15"
@@ -4065,6 +4070,11 @@ msgid "SFR CW ID"
 msgstr "单频中继 CW ID"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_BUSY_LOCK"
+msgid "P25 busy lockout"
+msgstr "P25 忙时禁发"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Key type"
 msgstr "按键类型"
@@ -4985,6 +4995,11 @@ msgid "Hotspot mode: PTT off"
 msgstr "热点模式：PTT 关闭"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_P25_ID"
+msgid "Invalid P25 ID"
+msgstr "P25 ID 无效"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_DMR_ID"
 msgid "No DMR ID in codeplug"
 msgstr "电台频率中无 DMR ID"
@@ -5108,6 +5123,11 @@ msgstr "松开 PTT 再试"
 msgctxt "HOTSPOT_HINT_OK_STOPS"
 msgid "OK stop hotspot"
 msgstr "OK 停止热点"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_P25_ID"
+msgid "Check unit and contact IDs"
+msgstr "检查单机和联系人 ID"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_SET_DMR_ID"

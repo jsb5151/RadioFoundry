@@ -139,6 +139,9 @@ static uint16_t tone_row_key(uint8_t id)
 		id == UI_SET_BATTERY_TONE ? CODEPLUG_KEY_BATTERY_TONE : CODEPLUG_KEY_TX_DENY_TONE;
 }
 static bool tone_post(uint16_t key, bool on);
+#if CONFIG_P25
+static bool p25_lock_post(bool on);
+#endif
 #if CONFIG_SIG_TONES
 static bool sig_post(uint8_t id, int32_t value);	// a job: the record's write is the housekeeping task's
 #endif
@@ -196,6 +199,11 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_BCAST_STEP:
 		radio_get_settings(&rs);
 		return rs.bcast_step == RADIO_BCAST_STEP_100 ? 100 : 200;
+#endif
+#if CONFIG_P25
+	case UI_SET_P25_BUSY_LOCK:
+		radio_get_settings(&rs);
+		return rs.p25_busy_lock;
 #endif
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
@@ -697,6 +705,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_BATTERY_TONE:
 	case UI_SET_TX_DENY_TONE:
 		return tone_post(tone_row_key(id), value != 0);
+#if CONFIG_P25
+	case UI_SET_P25_BUSY_LOCK:
+		return p25_lock_post(value != 0);
+#endif
 	case UI_SET_EMERGENCY_TONE: {
 		dmr_emergency_settings_t es;
 		dmr_emergency_get_settings(&es);
@@ -1034,6 +1046,31 @@ static void tone_job(void *ctx)
 	rs.tones_off = (uint8_t)(job.temp != 0 ? rs.tones_off & ~bit : rs.tones_off | bit);
 	radio_set_settings(&rs);
 }
+
+#if CONFIG_P25
+static void p25_lock_job(void *ctx)
+{
+	(void)ctx;
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	radio_p25_lock_t was = { rs.p25_busy_lock }, next = { job.temp != 0 };
+	if (!codeplug_keys_store(&radio_p25_lock_key, 1, &was, &next)) {
+		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+		return;
+	}
+	radio_get_settings(&rs);
+	rs.p25_busy_lock = next.enabled;
+	radio_set_settings(&rs);
+}
+
+static bool p25_lock_post(bool on)
+{
+	if (job_busy())
+		return false;
+	job.temp = on;
+	return storage_job_post(p25_lock_job, NULL);
+}
+#endif
 
 static bool tone_post(uint16_t key, bool on)
 {

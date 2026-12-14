@@ -827,3 +827,21 @@ test("liveSystemFields: the identity as typed over the stored fields", () => {
 	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
 });
+
+test("conventional P25 validates the effective unit and private contact without restricting trunking", () => {
+	const { m, conv, p25t } = sample();
+	const bad = (ch) => validate(m).some((p) => p.item === ch && p.code === "p25_conv_id");
+	m.modeSettings[2].unitId = 10000000;
+	assert.ok(bad(conv));
+	assert.ok(!bad(p25t));
+	conv.dmrId = 9999999;
+	assert.ok(!bad(conv));
+	conv.contact = newContact({ type: "private", name: "Peer", id: 10000000 });
+	m.contacts.push(conv.contact);
+	assert.ok(bad(conv));
+	conv.contact.id = 9999999;
+	assert.ok(!bad(conv));
+	conv.dmrId = m.modeSettings[2].unitId = 0;
+	m.general.dmrId = 10000000;
+	assert.ok(bad(conv));
+});

@@ -202,6 +202,7 @@ void radio_settings_default(radio_settings_t *s)
 	s->dual_delay_ms = RADIO_DUAL_DELAY_MS;
 	s->beep_level = 50;
 	s->key_beep = true;
+	s->p25_busy_lock = true;
 	s->talk_permit = true;
 	s->vox = RADIO_VOX_OFF;
 	s->vox_level = 5;
@@ -347,15 +348,20 @@ static void data_kv_load(void);
 // area in RAM: a read is a few bytes of flash, and only on those events
 static uint8_t kv_seen;		// codeplug_kv_serial() at the last load
 
-// The Settings > Sound tones' keys over s->tones_off, the radio's own copy (docs/spec/codeplug-settings.md 5.2): true
-// if one changed it
+// Apply codeplug switches over the radio's saved preferences (codeplug-settings.md 5.2).
 _Static_assert(RADIO_TONES_MASK <= (SETTINGS_TONES_OFF_MASK >> SETTINGS_TONES_OFF_SHIFT), "the tones fit sound_flags");
-static bool tones_apply(radio_settings_t *s)
+static bool switches_apply(radio_settings_t *s)
 {
+	bool changed = false;
+#if CONFIG_P25
+	radio_p25_lock_t lock = { s->p25_busy_lock };
+	changed = codeplug_keys_apply(&radio_p25_lock_key, 1, &lock);
+	s->p25_busy_lock = lock.enabled;
+#endif
 	radio_tones_t t;
 	radio_tones_unpack(s->tones_off, &t);
 	if (!codeplug_keys_apply(radio_tone_rows, RADIO_TONE_ROWS_N, &t)) {
-		return false;
+		return changed;
 	}
 	s->tones_off = radio_tones_pack(&t);
 	return true;
@@ -399,7 +405,7 @@ static void kv_load(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SIG_TONES
 	sig = sig_apply(&sm->set);
 #endif
-	if (tones_apply(&sm->set) || sig) {
+	if (switches_apply(&sm->set) || sig) {
 		changed(sm);	// published with the settings (radio_get_settings): the menu shows it
 		radio_to_settings(&sm->set, now_ms);	// the radio's own copy follows the key
 	}
@@ -1754,6 +1760,14 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (sm->batt.level == BATT_CRITICAL) {
 		return TXDENY_BATTERY;
 	}
+#if CONFIG_P25
+	if (ch->mode == RADIO_MODE_P25 && !trunk) {
+		if (radio_p25_bad_id())
+			return TXDENY_P25_ID;
+		if (sm->set.p25_busy_lock && radio_p25_busy())
+			return TXDENY_BUSY;
+	}
+#endif
 	if (bcl_busy(sm)) {
 		return TXDENY_BUSY;
 	}
@@ -7026,6 +7040,7 @@ static void air_begin(radio_sm_t *sm)
 #endif
 #if CONFIG_P25
 	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
+	radio_p25_monitor(sm->view.monitor);
 	radio_p25_poll(&sm->view.p25);
 #endif
 }
@@ -7081,6 +7096,13 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_MODEM_VERSION);
 		return;
 	}
+#if CONFIG_P25
+	// An idle site may become busy during a local talk permit.
+	if (sm->view.ch.mode == RADIO_MODE_P25 && sm->set.p25_busy_lock && radio_p25_busy()) {
+		deny(sm, TXDENY_BUSY);
+		return;
+	}
+#endif
 	bool primed = o->tx_prepare();
 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	if (!primed) {
@@ -8496,6 +8518,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->scan_priority = (st->rs_flags & SETTINGS_RS_SCAN_PRIORITY) != 0;
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
+	s->p25_busy_lock = !(st->rs_flags & SETTINGS_RS_P25_IGNORE_BUSY);
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
 	s->scan_resume = st->rs_scan_resume;
 	s->scan_hold_s = st->rs_scan_hold_s;
@@ -8523,6 +8546,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
+				 (s->p25_busy_lock ? 0 : SETTINGS_RS_P25_IGNORE_BUSY) |
 				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
@@ -8604,7 +8628,7 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
 	use_settings(sm, s, now_ms);
-	tones_apply(&sm->set);	// a tone's key that is present holds against the change (codeplug-settings.md 5.2)
+	switches_apply(&sm->set);	// a codeplug key takes precedence (codeplug-settings.md 5.2)
 	radio_to_settings(&sm->set, now_ms);
 }
 
@@ -9453,6 +9477,9 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #endif
 	if (sm->view.monitor != (req->arg == 1)) {
 		sm->view.monitor = req->arg == 1;
+#if CONFIG_P25
+		radio_p25_monitor(sm->view.monitor);
+#endif
 #if CONFIG_DMR
 		if (sm->dmr_running) {
 			dmr_configure(sm);	// DMR: hear all while held

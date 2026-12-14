@@ -374,6 +374,19 @@ static void testSquelch(void)
 	}
 	cfg.tx_nac = 0x293;
 	p25_engine_set(&r[0].e, &cfg);
+	cfg.tx_lc = (p25_lc_t){ .lcf = P25_LCF_UNIT, .dst = 9999999 };
+	uint32_t ids[] = { 0, 1, 9999999, 10000000, 0xFFFFFF };
+	for (int j = 0; j < 5; ++j) {
+		cfg.unit_id = ids[j];
+		p25_engine_set(&r[0].e, &cfg);
+		CHECK(p25_engine_ids_valid(&r[0].e) == (j == 1 || j == 2), "source %u", ids[j]);
+		cfg.unit_id = 1;
+		cfg.tx_lc.dst = ids[j];
+		p25_engine_set(&r[0].e, &cfg);
+		CHECK(p25_engine_ids_valid(&r[0].e) == (j == 1 || j == 2), "destination %u", ids[j]);
+		cfg.tx_lc.dst = 9999999;
+	}
+	CHECK(!p25_engine_tx_prepare(&r[0].e), "invalid destination must not prime");
 	// A closed engine refuses
 	p25_engine_end(&r[0].e);
 	CHECK(!p25_engine_tx_prepare(&r[0].e), "closed: no transmit");

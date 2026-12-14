@@ -360,6 +360,12 @@ talkgroup (when a contact has that talkgroup; else talkgroup 1) and talkaround. 
 every shared channel does: turn RX only off in its settings. On a radio without P25 the channel shows as P25 and stays
 silent.
 
+- Hold **Monitor** to hear clear voice on other NACs, talkgroups and individual destinations.
+  Releasing the key restores your receive filters. Recognized encrypted voice stays muted.
+- For conventional calls your unit ID and any private contact ID must be 1 through 9,999,999.
+  If the channel inherits an invalid ID, set **Own ID** or correct your radio-wide ID.
+- **Settings > Talk & listen > P25 busy lockout** applies to all conventional repeaters.
+  With it on, release PTT and try again when the repeater is idle. Direct calls ignore the setting.
 - Home shows it as in the VFO. It hears its talkgroup, calls to everyone and calls to your ID, unless the codeplug
   says to hear every call.
 - The channel's settings show "P25" as the mode and only the settings P25 uses. Talkaround is On or Auto (on

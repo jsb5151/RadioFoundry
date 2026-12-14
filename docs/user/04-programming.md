@@ -160,6 +160,7 @@ channel.
 | Field | Meaning |
 |---|---|
 | P25 unit ID | Your P25 ID. Blank: the DMR ID |
+| P25 busy lockout | On blocks PTT when a conventional repeater reports busy. Off bypasses that check. Not set keeps the radio's choice, initially on. |
 | NXDN unit ID | Your NXDN ID, 1-65519. Blank: the DMR ID if it is 65519 or less, else 1 |
 
 #### NXDN Scrambler

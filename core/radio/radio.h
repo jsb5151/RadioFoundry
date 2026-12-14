@@ -71,6 +71,7 @@ typedef enum {
 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
 	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
 	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
+	TXDENY_P25_ID,
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -99,6 +100,7 @@ typedef struct {
 	// Beeps (CONFIG_BEEP)
 	uint8_t beep_level;	// 0 = silent .. 100: the loudest a beep gets (it follows the volume up to this)
 	bool key_beep;		// radio_req_beep(BEEP_KEY) sounds
+	bool p25_busy_lock;	// conventional repeaters only
 	bool talk_permit;	// DMR, P25, NXDN: the talk permit tone when the voice goes on air (channels without no_beep)
 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)

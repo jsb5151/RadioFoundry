@@ -17,8 +17,8 @@
 #if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
 #include "nxdn/nxdn_engine.h"
 #endif
-#if CONFIG_P25_TRUNK
 #include "hal_time.h"
+#if CONFIG_P25_TRUNK
 #include "p25/p25_follow.h"
 
 // Phase 2 voice channels (docs/spec/p25-phase2.md 7.2). A vocoder that lends P25 its memory decodes their voice in
@@ -223,6 +223,8 @@ static void nogo_add(uint32_t hz)
 	nogo_hz[nogo_n++] = hz;
 }
 
+static uint32_t access_seen, access_ms;
+static bool access_busy;
 static uint32_t conv_hz;		// a conventional channel's frequency
 
 // The call layer heard link control naming a blocked system on this conventional channel: its frequency in the table
@@ -1115,6 +1117,8 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 	p25VoiceBegin(&mem->voice);
 	hooks = p25VoiceHooks();
 #endif
+	access_seen = 0;
+	access_busy = false;
 	conv_hz = ch->rx_hz;
 #if CONFIG_P25_TRUNK
 	if (trunk) {
@@ -1230,6 +1234,38 @@ bool radio_p25_running(void)
 	return mem != NULL;
 }
 
+void radio_p25_monitor(bool held)
+{
+	p25_engine_t *e = engine();
+	if (e && !radio_p25_trunked()) {
+		e->rx.rx.monitor = held;
+		e->recheck = true;
+	}
+}
+
+bool radio_p25_bad_id(void)
+{
+	p25_engine_t *e = engine();
+	return e && !radio_p25_trunked() && !p25_engine_ids_valid(e);
+}
+
+// Bound a stale indication after loss of the repeater. One LDU lasts 180 ms.
+bool radio_p25_busy(void)
+{
+	p25_engine_t *e = engine();
+	if (!e || radio_p25_trunked() || e->cfg.talkaround)
+		return false;
+	uint32_t status = e->rx.rx.access;
+	if (status != access_seen) {
+		access_seen = status;
+		access_busy = (status & 3u) == P25_SS_BUSY;
+		access_ms = hal_millis();
+	} else if (access_busy && (uint32_t)(hal_millis() - access_ms) >= 300u) {
+		access_busy = false;
+	}
+	return access_busy;
+}
+
 void radio_p25_retuned(void)
 {
 	if (mem != NULL) {
@@ -1253,6 +1289,8 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id)
 		return;		// (a trunked channel's parameters are its system's, and the follower sets the squelch)
 	}
 	radio_p25_params(ch, number, own_id, &cfg);
+	if (cfg.rx_nac != e->cfg.rx_nac || cfg.talkaround != e->cfg.talkaround)
+		e->rx.rx.access = 0;
 	p25_engine_set(e, &cfg);
 }
 
@@ -1296,6 +1334,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 	memset(&ev, 0, sizeof(ev));
 	ev.tx = AIR_TX_IDLE;
 	if (!P2_ON) {
+		radio_p25_busy();	// timestamp fresh indications even with PTT up
 		p25_engine_view(&mem->eng, &ev);
 		count(&ev);
 	}

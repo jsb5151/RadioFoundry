@@ -21,6 +21,10 @@ static void view_end(p25_engine_t *e) { e->seq++; }
 // The squelch on top of the NAC: every call, or only the ones to our talk group, to everyone or to us
 static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 {
+	if (e->rx.rx.monitor)
+		return true;
+	if (e->cfg.rx_nac != P25_NAC_ANY && e->cfg.rx_nac != c->nac)
+		return false;
 	if (!e->cfg.rx_tgid)
 		return true;
 	if (c->have_lc && c->lc.lcf == P25_LCF_UNIT)
@@ -218,11 +222,27 @@ static bool tx_ready(const p25_engine_t *e)
 	       air_session_is_open(&e->session) && (e->session.fit & AIR_FIT_TX);
 }
 
+// BAAD-B 6.1.1.1 and 6.4.1.1. Check the resolved IDs, including overrides
+// and the radio-wide fallback. Trunking has its own address assignments.
+bool p25_engine_ids_valid(const p25_engine_t *e)
+{
+	const p25_engine_cfg_t *c = &e->cfg;
+#if CONFIG_P25_TRUNK
+	if (c->trunk)
+		return true;
+#endif
+	if (!c->unit_id || c->unit_id > 9999999u)
+		return false;
+	if (c->tx_lc.lcf == P25_LCF_UNIT)
+		return c->tx_lc.dst && c->tx_lc.dst <= 9999999u;
+	return c->tx_lc.lcf == P25_LCF_GROUP && c->tx_lc.tgid != 0;
+}
+
 bool p25_engine_tx_prepare(p25_engine_t *e)
 {
 	p25_lc_t lc = e->cfg.tx_lc;
 
-	if (!tx_ready(e) || !e->cfg.silence)
+	if (!tx_ready(e) || !e->cfg.silence || !p25_engine_ids_valid(e))
 		return false;
 	if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
 		lc.src = e->cfg.unit_id;

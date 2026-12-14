@@ -28,6 +28,8 @@
 #define CODEPLUG_KEY_SIG_END	0x0008u		// record: ... of its end
 #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end
 
+#define CODEPLUG_KEY_P25_BUSY_LOCK	0x000Au		// bool: conventional repeaters
+
 // Key families (record lists): record n is base + n (docs/spec/channel-modes.md 3). Every range is reserved whole,
 // so a later mode never renumbers
 #define CODEPLUG_KEY_SYSTEM	0x0100u		// system records (0x0100-0x01FF)

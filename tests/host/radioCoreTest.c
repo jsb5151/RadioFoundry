@@ -309,6 +309,9 @@ typedef struct {
 	uint32_t keyed_violations;	// board.air modulated with the transmitter off (hal_air.h rule 3)
 } fake_air_t;
 static fake_air_t fair[2];
+#if CONFIG_P25
+static uint8_t repeater_status;
+#endif
 static bool air_nofit;			// board.air can't carry P25
 static uint32_t air_rng = 0x1234567;
 
@@ -445,6 +448,11 @@ static void air_step1(uint8_t i)
 		return;
 	}
 	air_tx_chunk_t c = p->q[0];
+#if CONFIG_P25
+	if (i == 1 && repeater_status)
+		for (int j = 35; j < c.nsyms; j += 36)
+			air_sym_put(c.syms, j, repeater_status);
+#endif
 	memmove(p->q, p->q + 1, (size_t)(--p->qn) * sizeof(c));
 	p->sent += c.nsyms;
 #if CONFIG_P25_TRUNK
@@ -631,6 +639,7 @@ uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
 // The codeplug's settings area: the ARS server key (the gateway's is built out, CONFIG_DMR_IP_GATEWAY=0) and the
 // Settings > Sound tone keys, one-byte bools (kv_tone: -1 absent)
 static bool kv_ars_present;
+static int kv_lock = -1;
 static uint8_t kv_serial;
 static uint32_t kv_ars;
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
@@ -685,6 +694,11 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 			return kv_t3[i].len;
 		}
 	}
+	if (key == CODEPLUG_KEY_P25_BUSY_LOCK && kv_lock >= 0) {
+		if (max)
+			*(uint8_t *)buf = (uint8_t)kv_lock;
+		return 1;
+	}
 	if (kv_is_tone(key)) {
 		if (kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] < 0) {
 			return -1;
@@ -721,7 +735,9 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 		kv_serial++;
 		return true;
 	}
-	if (kv_is_tone(key) && len == 1) {
+	if (key == CODEPLUG_KEY_P25_BUSY_LOCK && len == 1) {
+		kv_lock = v[0];
+	} else if (kv_is_tone(key) && len == 1) {
 		kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] = v[0];
 	} else if (key == CODEPLUG_KEY_ARS_SERVER && len == 4) {
 		kv_ars_present = true;
@@ -736,7 +752,7 @@ uint8_t codeplug_kv_serial(void) { return kv_serial; }
 // The tag layer's writes (codeplug_tag.c): none in these tests
 bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
 bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
-// The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
+// The walk: c->at the next single key to try, up to CODEPLUG_KEY_P25_BUSY_LOCK, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
 	c->lo = lo;
@@ -747,7 +763,7 @@ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 }
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 {
-	for (; !c->done && c->at <= c->hi && c->at <= CODEPLUG_KEY_SIG_IDLE; c->at++) {
+	for (; !c->done && c->at <= c->hi && c->at <= CODEPLUG_KEY_P25_BUSY_LOCK; c->at++) {
 		int n = codeplug_kv_get(c->at, buf, max);
 		if (n >= 0) {
 			*key = c->at++;
@@ -8703,6 +8719,64 @@ static void test_p25_stored(void)
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
 
+	// Held Monitor overrides both filters. Release restores them during the call.
+	req(RREQ_MONITOR, 1);
+	far_begin(0x123, 1001, true, 4242);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK((v->flags & RADIO_P25_PLAYED) && v->dst == 4242);
+	req(RREQ_MONITOR, 0);
+	run(700);
+	CHECK(!(v->flags & RADIO_P25_PLAYED));
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+
+	// The repeater is busy even if the talkgroup is filtered out.
+	CHECK(sm.set.p25_busy_lock && ui_svc_setting_get(UI_SET_P25_BUSY_LOCK));
+	repeater_status = P25_SS_BUSY;
+	far_begin(0x2A0, 1001, false, 7);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(500);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_BUSY && !hw.keyed);
+	req(RREQ_PTT, 0);
+	repeater_status = P25_SS_IDLE;
+	run(300);
+	CHECK(!radio_p25_busy());
+	repeater_status = P25_SS_BUSY;
+	run(300);
+	CHECK(radio_p25_busy());
+	CHECK(ui_svc_setting_set(UI_SET_P25_BUSY_LOCK, 0));
+	storage_job_poll();
+	run(20);
+	CHECK(kv_lock == 0 && !sm.set.p25_busy_lock);
+	req(RREQ_PTT, 1);
+	run(250);
+	CHECK(hw.keyed);
+	req(RREQ_PTT, 0);
+	p25_engine_tx_stop(&far_eng);
+	repeater_status = 0;
+	run(800);
+	kv_lock = 1;	// CPS change, then removal leaves the radio's own copy
+	kv_serial++;
+	run(20);
+	CHECK(sm.set.p25_busy_lock && !radio_p25_busy());
+	kv_lock = -1;
+	kv_serial++;
+	run(20);
+	CHECK(sm.set.p25_busy_lock);
+	stored_p25[3].unit_id = 10000000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_P25_ID && !hw.keyed);
+	req(RREQ_PTT, 0);
+	stored_p25[3].unit_id = 1234567;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+
 	// PTT: the channel's TX NAC, our unit ID and its talk group, on its TX frequency (a repeater: no talkaround)
 	far_begin(0x2A1, 1001, false, 1);
 	run(100);
@@ -8734,6 +8808,11 @@ static void test_p25_stored(void)
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_tgid=65535\np25.run.talkaround=1\np25.run.unit_call=1\np25.run.tx_dst=9991234\n"));
 	CHECK(v->talk == 9991234 && (v->flags & RADIO_P25_TALK_UNIT));
+	repeater_status = P25_SS_BUSY;
+	far_begin(0x2A0, 1001, false, 201);
+	far_call(400);
+	CHECK(!radio_p25_busy());	// direct mode ignores a repeater's busy indication
+	repeater_status = 0;
 	// Normal squelch: every call of the NAC
 	stored_p25[3].conv.squelch = P25_SQUELCH_NORMAL;
 	req(RREQ_ZONE_POS, 0);
@@ -9105,6 +9184,7 @@ static void test_p25_trunk(void)
 	// No grant was followed, so it must never open the speaker or leave the radio showing a call.
 	site.on = false;
 	far_begin(TS_NAC, 1001, false, 0);
+	far_eng.cfg.trunk = true;	// deliberately inject TG zero from the mock site
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
 	far_tx = true;
 	run(180);

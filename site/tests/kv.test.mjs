@@ -447,3 +447,16 @@ test("general settings: the signaling tone records, absent until set", () => {
 	const bad = decode(encode(m)).general;
 	assert.equal(bad.sigEnd, null, "a value out of range is not written");
 });
+
+test("P25 busy lockout preserves unset, enabled and disabled across saves", () => {
+	let m = empty();
+	assert.equal(KEY.p25BusyLock, 0x000A);
+	assert.equal(m.general.p25BusyLock, null);
+	for (const value of [false, true, null]) {
+		m.general = { ...m.general, p25BusyLock: value };
+		const img = encode(m);
+		assert.deepEqual(decodeArea(img.bytes).entries, value == null ? [] : [e(KEY.p25BusyLock, Number(value))]);
+		m = decode(img);
+		assert.equal(m.general.p25BusyLock, value);
+	}
+});

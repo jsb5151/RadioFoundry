@@ -141,6 +141,8 @@ typedef struct {
 	void (*unit)(const p25_rx_unit_t *u, void *ctx);
 	void (*lost)(void *ctx);
 	void *ctx;
+	volatile bool monitor;	// temporary conventional receive override, never changes the programmed NAC
+	volatile uint32_t access;	// generation and latest busy/idle dibit, published by the framer
 	// State
 	uint16_t cur_nac;	// of the unit in hand
 	uint8_t cur_duid;

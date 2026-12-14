@@ -403,7 +403,7 @@ function radioTab() {
 	// a number kept as a key of the settings area (kv.js KEYS): the row gives its range, empty is an absent key
 	const areaKey = (name) => (v) => parseAreaKey(KEYS.find((row) => row.name === name), v, t);
 	// a bool kept as a key of the settings area: Not set (an absent key, the radio keeps its own), On or Off
-	const onOff = (key, label) => {
+	const onOff = (key, label, help = t("editor.general.tone_help")) => {
 		const sel = h("select", { id: "g-" + key },
 			h("option", { value: "" }, t("editor.general.not_set")),
 			h("option", { value: "1" }, t("editor.general.on")),
@@ -412,7 +412,7 @@ function radioTab() {
 		sel.addEventListener("change", () => change(t("editor.undo.edit"),
 			() => (S.model.general = { ...S.model.general, [key]: sel.value === "" ? null : sel.value === "1" })));
 		return h("div", { class: "form-row" }, h("label", { for: "g-" + key }, label), sel,
-			h("span", { class: "small muted" }, t("editor.general.tone_help")));
+			h("span", { class: "small muted" }, help));
 	};
 	// a signaling tone record of the settings area (kv.js RECORD_KEYS, codeplug-settings.md 3.3): Not set, or Set with the
 	// outputs and the ten steps. A value out of range is the Problems tab's to say
@@ -486,6 +486,7 @@ function radioTab() {
 			onOff("totWarnTone", t("editor.general.tot_warn_tone")),
 			onOff("batteryTone", t("editor.general.battery_tone")),
 			onOff("txDenyTone", t("editor.general.tx_deny_tone")),
+			onOff("p25BusyLock", t("editor.general.p25_busy_lock"), t("editor.general.p25_busy_help")),
 			...modeSettingsPart(api(), features())),
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),

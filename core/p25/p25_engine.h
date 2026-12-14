@@ -84,6 +84,7 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg);
 // Transmit (the radio core's task). prepare: the header is queued; then hal_radio_t.tx(), then go. stop: the
 // operator let go: the LDU on air is finished and a terminator sent. state: AIR_TX_DONE = switch the transmitter
 // off (hal_radio_t.tx_off), then clear
+bool p25_engine_ids_valid(const p25_engine_t *e);
 bool p25_engine_tx_prepare(p25_engine_t *e);
 bool p25_engine_tx_go(p25_engine_t *e);
 void p25_engine_tx_stop(p25_engine_t *e);

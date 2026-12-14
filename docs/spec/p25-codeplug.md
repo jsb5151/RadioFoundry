@@ -50,6 +50,16 @@ The base record carries:
 | Direct mode | Talkaround (2.2) |
 | Mode, receive only | DMR, receive only, always (the safe stand-in) |
 
+BAAD-B 6.1.1.1 and 6.4.1.1 restrict conventional voice source and private destination IDs
+to 1 through 9,999,999. Validate after resolving the channel, session and radio defaults.
+The shared storage range also accommodates trunking.
+
+The conventional repeater busy lockout (BAAD-B 4.1) uses [key 0x000A](codeplug-settings.md).
+The receiver checks status at a valid NID and at the end of the unit for the configured receive NAC.
+A busy marker blocks PTT until an idle marker or 300 ms without fresh busy/idle indications.
+This local timeout covers a 180 ms voice unit plus scheduling margin. Unknown status alone
+does not block a call. Monitor leaves the access check on the programmed NAC.
+
 ### 2.1 Selective squelch
 
 Selective plays, of the calls on the RX NAC:

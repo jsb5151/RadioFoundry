@@ -13,6 +13,12 @@
 #include "radio/radio.h"
 #include "radio/sigtone.h"
 
+#if CONFIG_P25
+typedef struct { bool enabled; } radio_p25_lock_t;
+static const codeplug_key_row_t radio_p25_lock_key =
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_P25_BUSY_LOCK, CODEPLUG_T_BOOL, true, radio_p25_lock_t, enabled, 0, 1);
+#endif
+
 static const codeplug_key_row_t radio_keys[] = {
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_ARS_SERVER, CODEPLUG_T_ID, CONFIG_DMR_ARS, dmrDataSettings_t, arsServer, 0,
 			 CODEPLUG_DMR_ID_MAX),

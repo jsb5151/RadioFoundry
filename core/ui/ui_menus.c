@@ -3630,6 +3630,12 @@ static void ced_commit(void)
 		break;
 	}
 	case CE_ID:
+#if CONFIG_P25
+		if (ced_len > 0 && ced_is_p25(c) && ced_val > 9999999) {
+			ui_toast(TR(CHAN_TOAST_P25_ID_MAX, "P25 IDs go up to 9999999"));
+			return;
+		}
+#endif
 #if CONFIG_NXDN
 		if (ced_len > 0 && ced_is_nxdn(c) && ced_val > (int32_t)NXDN_CP_UNIT_MAX) {
 			ui_toast(TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519"));
@@ -6932,6 +6938,9 @@ static const set_item_t s_talk[] = {
 #if CONFIG_SFR_CWID
 	LIST(TRN(SET_LABEL_SFR_CW_ID, "SFR CW ID"), "single frequency repeater morse callsign identify",
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
+#endif
+#if CONFIG_P25
+	TOGGLE(TRN(SET_LABEL_P25_BUSY_LOCK, "P25 busy lockout"), "conventional repeater busy PTT", UI_SET_P25_BUSY_LOCK),
 #endif
 };
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
