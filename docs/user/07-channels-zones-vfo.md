@@ -429,7 +429,7 @@ number. The reasons are in [Recommended ham trunked systems](../spec/ham-trunkin
 On a radio that runs NXDN, NXDN is one of the VFO's modes, after P25 ("VFO: NXDN"). It
 is NXDN conventional voice at 9600 bit/s (12.5 kHz) or 4800 bit/s (6.25 kHz), through the radio's DMR voice codec.
 
-- It hears clear voice calls on every radio access number (RAN), to every group. The radio mutes calls as soon as it detects encrypted voice, including when joining a call in progress.
+- It hears clear voice calls on every radio access number (RAN), to every group. Encrypted calls stay silent.
 - PTT sends a voice call to group 1 with RAN 1 at 9600 bit/s, as unit 1 until a computer sets another ID.
 - Home shows "NXDN", what PTT calls ("TG 1"), the RAN sent and the rate ("RAN 1 9600"). During a call it shows who
   calls and where, or why the call isn't played. FM's tone and width tiles say "FM only: this is NXDN".
