@@ -307,6 +307,10 @@ memory the board places for P25 (the vocoder's, where it lends it); the system r
 path's part, which it needs only until the voice path starts. The radio task keeps a copy of the follower's view for
 other tasks (about 150 bytes).
 
+While hunting or holding a control channel, the call layer passes units to the follower but ignores voice
+headers and voice frames. Only a tune to a granted voice channel enables call reception. A stray voice unit
+therefore cannot open the speaker, light the receive LED or leave Home showing RX on a control channel.
+
 While idle in `RADIO_P25_TRUNK_CONTROL`, Home uses the receiver's live `rssi_dbm` for the ten-segment meter
 and numeric level. The activity history stays below it when space permits. The large-text layout uses its second
 line for the meter. Hunting and following a voice grant return to the usual Home layout.
