@@ -110,9 +110,8 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 	}
 	if (u->duid == P25_DUID_HDU)
 		return;
-	// Encrypted voice decodes to noise: it stays here. (A late entry learns the algorithm with its first LDU2;
-	// an LDU1 before that is taken as clear, as a call without encryption sync is)
-	if (c->call.algid != P25_ALGID_CLEAR)
+	// A late entry may learn of protected voice in LDU1 before the first encryption sync.
+	if (p25_call_encrypted(&c->call))
 		return;
 	for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++) {
 		uint8_t imbe[P25_IMBE_BYTES];

@@ -649,6 +649,31 @@ static void testCallLayer(void)
 	CHECK(cs.starts == 1 && cs.ends == 1 && cs.call.lc.lcf == P25_LCF_UNIT && cs.call.lc.dst == 1234 && cs.call.lc.src == 7654321, "unit call fields");
 	CHECK(cs.call.algid == 0xAA && cs.call.kid == 0x1234 && cs.updates == 2, "encryption seen: algid %02x kid %04x updates %u", cs.call.algid, cs.call.kid, cs.updates);
 	CHECK(cs.nvoice == 9, "only the LDU before the encryption sync was played: %u frames", cs.nvoice);
+
+	// Enter at LDU1 with no header. Both voice LC formats can announce protection before LDU2.
+	for (int group = 0; group <= 1; group++) {
+		uint8_t raw[P25_LC_BYTES], unit[P25_UNIT_BYTES_MAX];
+
+		lc.lcf = group ? P25_LCF_GROUP : P25_LCF_UNIT;
+		air_n = 0;
+		transmit(&t, &lc, 9);
+		p25_lc_build(&lc, raw);
+		raw[2] |= 0x40;
+		for (uint16_t i = 0; i < P25_LDU_SYMS; i++)
+			air_sym_put(unit, i, air[tx_at[1] + i]);
+		p25_ldu_lc_put(unit, raw);
+		for (uint16_t i = 0; i < P25_LDU_SYMS; i++)
+			air[tx_at[1] + i] = air_sym_get(unit, i);
+		memmove(air, air + tx_at[1], air_n - tx_at[1]);
+		air_n -= tx_at[1];
+		air_noise(200);
+		memset(&cs, 0, sizeof(cs));
+		p25_call_rx_init(&c, P25_NAC_ANY, &cs_sink, &c);
+		air_framer_init(&fr, &p25_air_mode, &c.rx, fbuf, NULL, P25_UNIT_SYMS_MAX);
+		run(&fr, 100, 0, 0);
+		CHECK(cs.starts == 1 && cs.call.late && cs.call.have_lc && !cs.call.have_alg && cs.ends == 1 &&
+		      cs.nvoice == 0, "protected late entry LCF %u: %u frames", lc.lcf, cs.nvoice);
+	}
 }
 
 int main(void)

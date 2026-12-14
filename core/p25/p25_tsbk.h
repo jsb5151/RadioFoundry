@@ -62,7 +62,6 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 
 // Service options of a grant
 #define P25_SVC_EMERGENCY	0x80
-#define P25_SVC_PROTECTED	0x40	// encrypted
 
 // What a parse made of a block
 enum {

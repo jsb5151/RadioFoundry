@@ -103,6 +103,7 @@ void p25_ldu_voice_put(uint8_t *unit, uint8_t n, const uint8_t imbe[P25_IMBE_BYT
 uint16_t p25_ldu_voice_sym(uint8_t n);
 
 // Link control words of conventional voice (5.5): a group call (LCF 0x00) and a unit to unit call (LCF 0x03)
+#define P25_SVC_PROTECTED	0x40	// encrypted voice
 #define P25_LCF_GROUP		0x00
 #define P25_LCF_UNIT		0x03
 #define P25_TGID_EVERYONE	0xFFFFu	// the talk group every radio takes
@@ -110,6 +111,7 @@ typedef struct {
 	uint8_t lcf;
 	uint8_t mfid;
 	bool emergency;		// group calls
+	bool protected_voice;	// receive service option, independent of LC protection
 	uint16_t tgid;		// group calls
 	uint32_t dst;		// unit to unit calls
 	uint32_t src;
@@ -166,6 +168,11 @@ typedef struct {
 	uint16_t kid;
 	int16_t rssi_dbm;
 } p25_call_t;
+
+static inline bool p25_call_encrypted(const p25_call_t *c)
+{
+	return (c->have_lc && c->lc.protected_voice) || (c->have_alg && c->algid != P25_ALGID_CLEAR);
+}
 
 typedef struct {
 	void (*start)(const p25_call_t *c, void *ctx);

@@ -343,7 +343,7 @@ radio that runs them ([P25 in the VFO](#p25-in-the-vfo), [NXDN in the VFO](#nxdn
 On a radio that runs P25 ([feature matrix](../feature-matrix.md)), P25 is one of the VFO's modes: **\***, **4** goes FM, DMR, P25, then FM again
 ("VFO: P25"). The VFO keeps the mode when the radio is switched off.
 
-- It hears clear P25 voice calls on network access code 293, to every talkgroup. Encrypted calls stay silent.
+- It hears clear P25 voice calls on network access code 293, to every talkgroup. The radio mutes calls as soon as it detects encrypted voice, including when joining a call in progress.
 - PTT sends a P25 voice call to talkgroup 1 from your P25 unit ID, or your DMR ID when the codeplug has none.
 - Home shows "P25", what PTT calls ("TG 1") and the network access code ("NAC 293"). During a call it shows who calls
   and where ("ID 3101234 > TG 7"), or why the call isn't played ("Encrypted: not played", "Other TG: not played").
@@ -365,8 +365,8 @@ silent.
 - The channel's settings show "P25" as the mode and only the settings P25 uses. Talkaround is On or Auto (on
   when RX and TX are the same frequency).
 - **NAC** sets the network access code both ways. Type its hex digits; **Up** and **Down** step the last digit
-  through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC. The talk group is **TX contact**, your
-  unit ID **Own ID**.
+  through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC. The radio never transmits F7E or F7F.
+  **TX contact** selects the talk group and **Own ID** sets your unit ID.
 - **OK** on Mode steps to NXDN (on a radio that runs it), FM, DMR, then back to P25 with its settings as they were, so
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
@@ -429,7 +429,7 @@ number. The reasons are in [Recommended ham trunked systems](../spec/ham-trunkin
 On a radio that runs NXDN, NXDN is one of the VFO's modes, after P25 ("VFO: NXDN"). It
 is NXDN conventional voice at 9600 bit/s (12.5 kHz) or 4800 bit/s (6.25 kHz), through the radio's DMR voice codec.
 
-- It hears clear voice calls on every radio access number (RAN), to every group. Encrypted calls stay silent.
+- It hears clear voice calls on every radio access number (RAN), to every group. The radio mutes calls as soon as it detects encrypted voice, including when joining a call in progress.
 - PTT sends a voice call to group 1 with RAN 1 at 9600 bit/s, as unit 1 until a computer sets another ID.
 - Home shows "NXDN", what PTT calls ("TG 1"), the RAN sent and the rate ("RAN 1 9600"). During a call it shows who
   calls and where, or why the call isn't played. FM's tone and width tiles say "FM only: this is NXDN".

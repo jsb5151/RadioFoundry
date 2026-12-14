@@ -982,7 +982,7 @@ uint32_t radio_p25_trunk_burst_hz(void)
 // The NAC we send: the system's, or the one the control channel was heard on where the system's is any
 static void trunk_tx_nac(p25_mem_t *m)
 {
-	if (m->eng.cfg.tx_nac == P25_NAC_ANY && tview.v.nac != 0 && tview.v.nac != P25_NAC_ANY) {
+	if (m->eng.cfg.rx_nac == P25_NAC_ANY && m->eng.cfg.tx_nac != tview.v.nac) {
 		p25_engine_cfg_t c = m->eng.cfg;
 
 		c.tx_nac = tview.v.nac;
@@ -1279,7 +1279,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 			if (ev.rx_played)
 				n.flags |= RADIO_P25_PLAYED;
 		}
-		if (ev.rx.have_alg && ev.rx.algid != P25_ALGID_CLEAR)
+		if (p25_call_encrypted(&ev.rx))
 			n.flags |= RADIO_P25_ENC;
 		if (ev.rx.late)
 			n.flags |= RADIO_P25_LATE;

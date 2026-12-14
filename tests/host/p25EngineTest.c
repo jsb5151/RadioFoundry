@@ -366,6 +366,14 @@ static void testSquelch(void)
 	over(20, 0, 0);
 	p25_engine_view(&r[1].e, &v);
 	CHECK(r[1].starts == 0 && v.rx_calls == 4, "another NAC: calls seen %u", v.rx_calls);
+	for (uint16_t nac = P25_NAC_ANY; nac <= P25_NAC_REPEAT_ANY; nac++) {
+		cfg.tx_nac = nac;
+		p25_engine_set(&r[0].e, &cfg);
+		CHECK(!p25_engine_tx_prepare(&r[0].e) && p25_engine_tx_state(&r[0].e) == AIR_TX_IDLE,
+		      "receive-only NAC %03x cannot prime voice", nac);
+	}
+	cfg.tx_nac = 0x293;
+	p25_engine_set(&r[0].e, &cfg);
 	// A closed engine refuses
 	p25_engine_end(&r[0].e);
 	CHECK(!p25_engine_tx_prepare(&r[0].e), "closed: no transmit");

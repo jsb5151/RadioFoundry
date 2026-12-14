@@ -409,6 +409,8 @@ bool p25_lc_parse(const uint8_t raw[P25_LC_BYTES], p25_lc_t *lc)
 	lc->src = ((uint32_t)raw[6] << 16) | ((uint32_t)raw[7] << 8) | raw[8];
 	if (lc->mfid != 0)
 		return false;		// a manufacturer's own format
+	// AABF-D 7.3.1 and 7.3.3 carry service options in both voice formats.
+	lc->protected_voice = (raw[2] & P25_SVC_PROTECTED) != 0;
 	switch (lc->lcf) {
 	case P25_LCF_GROUP:
 		lc->emergency = (raw[2] & 0x80) != 0;

@@ -33,7 +33,7 @@ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 
 static void rx_fields(p25_engine_t *e, const p25_call_t *c, bool start)
 {
-	bool play = wanted(e, c) && c->algid == P25_ALGID_CLEAR;
+	bool play = wanted(e, c) && !p25_call_encrypted(c);
 
 #if CONFIG_P25_TRUNK
 	if (e->hooks.rx_call)
@@ -209,11 +209,20 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg)
 	e->recheck = true;
 }
 
+// BAAC-D 2.1: neither receive wildcard is a subscriber transmit NAC.
+static bool tx_ready(const p25_engine_t *e)
+{
+	uint16_t nac = e->cfg.tx_nac;
+
+	return nac <= 0xFFF && nac != P25_NAC_ANY && nac != P25_NAC_REPEAT_ANY &&
+	       air_session_is_open(&e->session) && (e->session.fit & AIR_FIT_TX);
+}
+
 bool p25_engine_tx_prepare(p25_engine_t *e)
 {
 	p25_lc_t lc = e->cfg.tx_lc;
 
-	if (!air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) || !e->cfg.silence)
+	if (!tx_ready(e) || !e->cfg.silence)
 		return false;
 	if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
 		lc.src = e->cfg.unit_id;
@@ -226,8 +235,7 @@ bool p25_engine_tx_prepare(p25_engine_t *e)
 #if CONFIG_P25_TRUNK
 bool p25_engine_tx_burst(p25_engine_t *e, const uint8_t blk[P25_TSBK_BYTES])
 {
-	if (!air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) ||
-	    air_session_tx_state(&e->session) != AIR_TX_IDLE)
+	if (!tx_ready(e) || air_session_tx_state(&e->session) != AIR_TX_IDLE)
 		return false;
 	e->tx_stop = e->tx_ended = true;	// one unit: nothing to end
 	p25_call_tx_single(&e->tx, p25_isp_unit(e->tx.unit, e->cfg.tx_nac, blk));
