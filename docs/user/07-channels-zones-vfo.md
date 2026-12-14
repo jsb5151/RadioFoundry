@@ -390,7 +390,9 @@ The configured system identity still has to match. Receive-only operation never 
 Switching talkgroups on the same system with the same unit ID and transmit permissions keeps your registration.
 The new affiliation replaces the previous one. With Follow all enabled you can still hear other groups.
 When you select another system, a conventional channel or the VFO, the radio first tries to deregister on the
-old control channel. If the site does not answer, the switch can take about 3.5 seconds.
+old control channel. The radio also tries to deregister when you switch it off or automatic power-off starts.
+If the site does not answer, switching channels or powering down can take about 3.5 seconds. Removing the
+battery cuts power immediately and skips deregistration.
 
 | Home says | What the radio is doing |
 |---|---|

@@ -9783,6 +9783,42 @@ static void test_p25_trunk_tx(void)
 	run(4000);
 	CHECK(site.dereg_rx == 4 && sm.view.channel_number == 1 && !sm.p25_pending && !hw.keyed);
 
+	// The knob releases PTT first. Wait through the voice tail, then deregister once.
+	site.ignore_dereg = false;
+	site.ans_req = SITE_ANS_ACCEPT;
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(hw.keyed && sm.p25_talk);
+	req(RREQ_PTT, 0);
+	req(RREQ_POWER_OFF, 0);
+	run(50);
+	CHECK(sm.power_off_busy);
+	run(1100);
+	CHECK(site.dereg_rx == 5 && site.last.src == 4321 && hw.tx_hz == TS_CC1 + TS_OFFSET);
+	CHECK(!sm.power_off_busy && !hw.keyed && !radio_p25_trunked());
+	// Failed auto power off: register again. Shutdown during a switch must not retune.
+	req(RREQ_POWER_OFF, 1);
+	run(1500);
+	CHECK(v->treg == P25_REG_READY && site.reg_rx == registered + 3);
+	site.ignore_dereg = true;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_POWER_OFF, 0);
+	run(700);
+	CHECK(sm.power_off_busy && site.dereg_rx == 6);
+	run(2900);
+	CHECK(!sm.power_off_busy && !hw.keyed && site.dereg_rx == 8 && !sm.view.vfo && sm.view.channel_number == 3);
+	req(RREQ_POWER_OFF, 1);
+	run(1500);
+	sm.set.tx_inhibit = true;
+	req(RREQ_POWER_OFF, 0);
+	run(200);
+	CHECK(!sm.power_off_busy && site.dereg_rx == 8 && !hw.keyed);
+	req(RREQ_POWER_OFF, 1);
+	req(RREQ_ZONE_POS, 0);
+	sm.set.tx_inhibit = false;
+
 	// A listen-only system: receive only as before, nothing sent
 	stored_trunk.listen_only = true;
 	sent = site.reg_rx;
@@ -9793,6 +9829,10 @@ static void test_p25_trunk_tx(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
+	req(RREQ_POWER_OFF, 0);
+	run(200);
+	CHECK(!sm.power_off_busy && hw.tx_calls == keyed);
+	req(RREQ_POWER_OFF, 1);
 	stored_trunk.listen_only = false;
 	req(RREQ_ZONE_POS, 0);
 	far_stop();

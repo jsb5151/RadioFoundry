@@ -23,8 +23,8 @@ State:
 | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
 | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
 | TDMA (Phase 2) voice channels, receive ([p25-phase2.md](p25-phase2.md) 7.2) | yes, with `CONFIG_P25_PHASE2` | yes (`radioCoreTestP25T2`) | `test_p25_trunk_phase_mix`: Phase 1 and Phase 2 calls in turn, each followed and its speech played |
-| Group changes and deregistration on manual channel selection | yes | yes (simulated site) | untested |
-| Unit to unit calls out, emergency, power-off deregistration, location registration, sending acknowledgments, roaming by signal level, other multi-block message bodies | no | | |
+| Group changes, deregistration on manual channel selection and power-off | yes | yes (simulated site) | untested |
+| Unit to unit calls out, emergency, location registration, sending acknowledgments, roaming by signal level, other multi-block message bodies | no | | |
 
 The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
 check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
@@ -239,7 +239,10 @@ On a manual switch away from a registered system, the radio task defers the sele
 the request (AABD-B 6.9, AABC-E 6.1.17 and 6.2.22). An interim acknowledgment stops retries. The final answer
 must match the WACN, system and unit. The local wait limit is 3.5 seconds plus any burst already in progress.
 An inhibited transmitter or unavailable site can prevent delivery. This procedure covers manual channel, zone and
-VFO selection. Power-off and forced modem shutdown do not run it.
+VFO selection. On normal power-off the radio releases PTT, finishes any voice transmission and uses the same
+procedure before dropping the power latch. Shutdown takes precedence over a pending channel change and reuses
+its deregistration. The radio limits the total P25 wait to 3.5 seconds. If automatic power-off fails, it starts
+the selected channel again to restore registration. Sudden loss of power bypasses this procedure.
 
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.
 
