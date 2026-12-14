@@ -654,7 +654,7 @@ static void frame_hook(const air_frame_t *f, void *ctx)
 }
 
 static const char *const KIND[] = { "other", "mfr", "grant", "iden", "net", "rfss", "adj", "sccb", "sys_srv", "reg_rsp",
-				     "aff_rsp", "deny", "queued", "ack" };
+				     "aff_rsp", "deny", "queued", "ack", "dereg_ack" };
 
 static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 {

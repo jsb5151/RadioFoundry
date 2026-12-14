@@ -388,6 +388,10 @@ typedef struct {
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
+	bool p25_keep, p25_pending;
+	uint8_t p25_next_type;
+	uint16_t p25_next_index;
+	uint32_t p25_depart_ms;
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant
 	bool p25_talk;			// the transmission runs on the voice channel granted to us
 #endif

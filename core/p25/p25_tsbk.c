@@ -244,6 +244,12 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->u.svc.supp = arg(blk, 32, 24);
 		m->u.svc.prio = (uint8_t)arg(blk, 56, 8);
 		return true;
+	case P25_OP_U_DE_REG_ACK:
+		m->kind = P25_TSBK_DEREG_ACK;
+		m->u.dereg.wacn = arg(blk, 8, 20);
+		m->u.dereg.sysid = (uint16_t)arg(blk, 28, 12);
+		m->u.dereg.id = arg(blk, 40, 24);
+		return true;
 	case P25_OP_U_REG_RSP:
 		m->kind = P25_TSBK_REG_RSP;
 		m->u.reg.rv = (uint8_t)arg(blk, 2, 2);
@@ -367,6 +373,12 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 32, 24, m->u.svc.supp);
 		arg_put(blk, 56, 8, m->u.svc.prio);
 		break;
+	case P25_TSBK_DEREG_ACK:
+		op = P25_OP_U_DE_REG_ACK;
+		arg_put(blk, 8, 20, m->u.dereg.wacn);
+		arg_put(blk, 28, 12, m->u.dereg.sysid);
+		arg_put(blk, 40, 24, m->u.dereg.id);
+		break;
 	case P25_TSBK_REG_RSP:
 		op = P25_OP_U_REG_RSP;
 		arg_put(blk, 2, 2, m->u.reg.rv);
@@ -425,6 +437,7 @@ void p25_isp_make(const p25_isp_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 24, 16, m->tg);
 		arg_put(blk, 40, 24, m->src);
 		break;
+	case P25_ISP_U_DE_REG_REQ:
 	case P25_ISP_U_REG_REQ:
 		arg_put(blk, 8, 20, m->wacn);
 		arg_put(blk, 28, 12, m->sysid);
@@ -454,6 +467,7 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 		m->tg = (uint16_t)arg(blk, 24, 16);
 		m->src = arg(blk, 40, 24);
 		break;
+	case P25_ISP_U_DE_REG_REQ:
 	case P25_ISP_U_REG_REQ:
 		m->wacn = arg(blk, 8, 20);
 		m->sysid = (uint16_t)arg(blk, 28, 12);

@@ -385,7 +385,12 @@ on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A 
 Control-channel acquisition accepts both ordinary status broadcasts and explicit multi-block network/site status.
 If the system requires an explicit transmit frequency, the radio will not assume it can transmit on the receive frequency.
 When the system acknowledges a request, the radio waits for a decision. Wait for the grant before speaking.
-The configured system identity still has to match; receive-only operation never registers with the system.
+The configured system identity still has to match. Receive-only operation never registers with the system.
+
+Switching talkgroups on the same system with the same unit ID and transmit permissions keeps your registration.
+The new affiliation replaces the previous one. With Follow all enabled you can still hear other groups.
+When you select another system, a conventional channel or the VFO, the radio first tries to deregister on the
+old control channel. If the site does not answer, the switch can take about 3.5 seconds.
 
 | Home says | What the radio is doing |
 |---|---|
