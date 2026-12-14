@@ -399,7 +399,9 @@ old control channel. If the site does not answer, the switch can take about 3.5 
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
-| Registering | Transmit is on: registering with the system and joining the talkgroup |
+| Registering | The radio is registering with the system. |
+| Affiliating | The radio is joining the selected talkgroup. |
+| Leaving system | The radio is waiting for the old system to confirm deregistration. |
 | TG 201 | Registered. PTT asks the system for a voice channel |
 | Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
 | Denied, Reg. denied | The system refused the request or the registration |
