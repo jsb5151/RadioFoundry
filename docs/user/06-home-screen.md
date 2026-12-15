@@ -60,6 +60,10 @@ During a DMR call, Home shows the caller:
 A call that the radio hears but doesn't play shows why. The reasons are "Other TG: not played" (a talkgroup you don't
 listen to), "Encrypted: not played" and "No codec: voice off". Hold **Monitor** to hear a call on another talkgroup.
 
+On a trunked P25 channel, the home screen shows a live signal meter and the strength in dBm while the radio
+holds the control channel. A less negative reading means a stronger signal. The meter disappears while the radio
+searches for a system. With large text on, it takes the place of the mode and power line while idle on the control channel.
+
 On FM, the activity region shows "Receiving" while the squelch is open, or "Squelch open" (monitor).
 
 ## Transmitting

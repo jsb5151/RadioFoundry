@@ -33,6 +33,7 @@
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
 //   chkind:<n>,p25|nxdn|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
+//   rssi:<dBm>  update the receiver level without changing call state
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
 //                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
 //                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
@@ -3620,6 +3621,17 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.dst = dst;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "rssi") == 0) {
+		int dbm;
+		if (arg == NULL || sscanf(arg, "%d", &dbm) != 1 || dbm < -150 || dbm > 0) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.rssi_dbm = (int16_t)dbm;
 		changed();
 		advance(300);
 		return true;

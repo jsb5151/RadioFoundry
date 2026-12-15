@@ -2248,6 +2248,27 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 }
 #endif
 
+#if CONFIG_P25_TRUNK
+static bool p25_control_idle(const radio_view_t *v)
+{
+	return v->state == RS_IDLE && v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK &&
+	       v->p25.trunk == RADIO_P25_TRUNK_CONTROL;
+}
+#endif
+
+static void draw_rssi(const radio_view_t *v, const font_t *big, int y)
+{
+	int w = gfx_width();
+	char buf[16];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_i32(&b, v->rssi_dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(big, buf);
+	gfx_text(big, w - tw, y, buf, ui_col.fg);
+	draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+}
+
 static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -2281,11 +2302,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+		draw_rssi(v, big, y);
 		if (!two)
 			break;
 #if CONFIG_AIR
@@ -2391,8 +2408,19 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
 #endif
-		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
-		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
+		int room = L->activity_h;
+#if CONFIG_P25_TRUNK
+		// The talk line keeps the system status. Keep the activity history below the meter where it fits.
+		if (p25_control_idle(v)) {
+			draw_rssi(v, big, y);
+			if (!two)
+				break;
+			y = y2;
+			room -= big->h;
+		}
+#endif
+		bool mon = v->monitor && room >= 2 * sm->h;
+		y += (room - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
 		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 		gfx_text(sm, 0, y, fit, ui_col.dim);
 		if (mon)
@@ -2475,6 +2503,13 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text_fit(f, form, w, fit, sizeof fit);
 	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
 	y += room;
+#if CONFIG_P25_TRUNK
+	if (p25_control_idle(v)) {
+		const font_t *level = L->medium->h <= room ? L->medium : L->small;
+		draw_rssi(v, level, y + (room - level->h) / 2);
+		return;
+	}
+#endif
 	sb_init(&b, buf, sizeof buf);
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {
