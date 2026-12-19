@@ -1203,6 +1203,35 @@ All three return `AIR_FIT_SHAPE_APPROX`. The PHY takes packed dibits and applies
 At 2400 symbols/s the framer supplies each dibit twice. A change in gain leaves the interference between
 adjacent symbols in place.
 
+#### Shaped transmit through FM RAM
+
+With `CONFIG_AIR_PCM_TX=y` on a board providing `hrc7000_air_pcm_path`, the three profiles above use
+`AIR_FIT_TX | AIR_FIT_UNTESTED`. The other profiles keep the PHY path. DMR uses the slot engine as before.
+The option defaults on for boards with a measured sample path and P25 or NXDN. The normal transmit timeout applies. Buffer deadlines remain active throughout the call.
+
+The modem task shapes each symbol at 24 kHz, five or ten samples per symbol. The board's symmetric Q14
+correction is combined with the pulse at open. The task takes every third sample continuously across
+chunks and RAM boundaries. The 2400-symbol/s path consumes each dibit once. The board selects the
+sample scale by profile and transmit band. The modem leaves both factory modulation bytes alone.
+
+In FM mode, AUDIO_CONTROL bit 0 selects TX RAM. FM_BANDWIDTH has pre-emphasis and speech filtering
+off. The task primes both halves with zeros. It publishes the transmit state after setting the
+start time and arming the sample path. Masking the modem interrupts still lets the polling task
+run, so publishing earlier exposes a stale time to the watchdog. Before enabling RF the interrupt
+checks two consecutive
+SYS_INTERP bit 15 requests, spaced about 32 ms apart, and alternating FM_ADDR_SW bits 1:0 (1, 2).
+The task fills the requested half with 256 signed 16-bit samples, high byte first. It checks the
+selector and deadline again before committing. An invalid or late handoff stops RF, as does a
+missing clock. An empty symbol queue during a call sends idle and counts an underrun.
+After the last dibit the task flushes the shaping filter and lets the final buffer play out.
+Abort, suspend and completion release the PCM path and restore its registers.
+
+The air debug view's `airp.pcm` records ten hexadecimal words in order. They give starting audio
+control and selector, total transmit interrupts, first selector, first interrupt delay in microseconds,
+second selector, ending interrupt list and selector, packed PTT / work mode / mask, and elapsed
+microseconds. They describe the latest PCM attempt. The chip manual covers the source in 7.2.2.1.2,
+the selector in 11.2.2.28 and the sample format in table 57.
+
 ### 10.4 Checked on a radio, and open
 
 Checked on one HR_C7000 radio against the SDR bench ([feature-matrix.md](../feature-matrix.md) has which): P25

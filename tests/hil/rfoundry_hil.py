@@ -815,6 +815,16 @@ class Radio:
         self.go_home()
         return lang
 
+    def check_air_pcm(self, seconds):
+        """Check the last continuous over while its air session is open. Only sample providers report a trace."""
+        raw = self.view(["air"]).get("airp.pcm")
+        if raw is None:
+            return
+        audio, _, ticks, first, _, second, _, _, _, elapsed = (int(word, 16) for word in raw.split(","))
+        assert audio & 1 and {first & 3, second & 3} == {1, 2}, f"transmit buffers did not alternate: {raw}"
+        assert elapsed >= (seconds - 0.25) * 1e6, f"shaped transmit ended early: {raw}"
+        assert abs(ticks * 32000 - elapsed) <= 64000, f"transmit clock discontinuity: {raw}"
+
     def ptt_for(self, seconds):
         try:
             self.link.ptt_for(seconds)

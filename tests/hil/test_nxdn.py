@@ -279,6 +279,7 @@ def nxdn_decode(job, rate):
             pytest.fail(f"nxdntool: {e}")
 
 
+@pytest.mark.feature("air_pcm_tx", optional=True)
 @pytest.mark.feature("nxdn")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -309,6 +310,7 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
             assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
             radio.lowest_power()
             over = key_over(radio, sdr_bench, mhz, rate, v)
+            radio.check_air_pcm(PTT_S)
         finally:
             L.nxdn_settings(**old)
     check_over(over, rate, TEST_RAN, TEST_UNIT, TEST_GROUP)

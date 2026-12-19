@@ -16,6 +16,9 @@
 #include "hal_time.h"
 #include "rf/fd6818/fd6818.h"
 #include "modem/hrc7000/hrc7000.h"
+#if CONFIG_AIR_PCM_TX
+#include "modem/hrc7000/hrc7000_air.h"
+#endif
 #include "fm_rx_audio.h"
 #include "audio_route.h"
 #include "hrc_afsk.h"
@@ -152,6 +155,29 @@ static uint32_t tx_hz;		// TX frequency: the FM tone deviation, the LNA band bet
 static bool tx_wide;
 static volatile bool dmr_keyed;		// DMR transmission on: the burst sequence may key the PA
 static volatile bool tx_uhf;
+
+#if CONFIG_AIR_PCM_TX
+// Opt-in only on the board with measured PCM gains (board.mk). The factory modulation bytes stay intact.
+// Symmetric Q14 correction at 24 kHz from the measured transmit response, with gain limited above 2.4 kHz.
+static const int16_t pcm_eq[] = {
+	-107, 277, 140, -167, -348, -281, -32, 227, 331, 224, -22, -257, -339, -220, 34, 281,
+	16575,
+	281, 34, -220, -339, -257, -22, 224, 331, 227, -32, -281, -348, -167, 140, 277, -107,
+};
+
+#define PCM_PATH(gain) { .tx_rate_hz = 24000, .tx_hi_hz = 3000, .tx_counts_per_khz = (gain), \
+			 .tx_eq = pcm_eq, .tx_eq_n = 33, .tx_eq_at = 16 }
+const hal_baseband_t *hrc7000_air_pcm_path(const air_profile_t *p)
+{
+	static const hal_baseband_t path[3][2] = {
+		{ PCM_PATH(1487), PCM_PATH(1472) },	// C4FM
+		{ PCM_PATH(1473), PCM_PATH(1478) },	// narrow RRC
+		{ PCM_PATH(1491), PCM_PATH(1472) },	// wide RRC
+	};
+	return &path[p->shape == AIR_SHAPE_C4FM ? 0 : p->sym_rate == 2400 ? 1 : 2][tx_uhf ? 1 : 0];
+}
+#undef PCM_PATH
+#endif
 static volatile uint16_t tx_drive;	// DAC B value for the transmission
 static volatile uint16_t fm_top;	// an FM transmission's top level drive (hal_radio_t.tx_drive_top), else 0
 static pa_keyup_t ku;			// the transmission's DMR key-up, set before the RF task is armed

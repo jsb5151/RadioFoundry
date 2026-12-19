@@ -139,6 +139,11 @@ typedef struct hrc7000_air {
 	hrc7000_air_stats_t st;
 } __attribute__((may_alias)) hrc7000_air_t;
 
+#if CONFIG_AIR_PCM_TX
+void hrc7000_air_pcm_trace(uint32_t out[10]);
+const hal_baseband_t *hrc7000_air_pcm_path(const air_profile_t *p);
+#endif
+
 // Pure: what the chip can do with a profile, transmit side (AIR_FIT_TX and its qualifiers); the receive side is the
 // soft modem's on the tap (air_softmodem_rx_fit)
 uint32_t hrc7000_air_tx_fit(const air_profile_t *p);

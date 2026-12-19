@@ -46,6 +46,11 @@ void debuglink_view_air(dl_text_t *t)
 			if (board.air->rx_load(&work, &span))
 				dl_text(t, "airp.rx_work_us=%u\nairp.rx_span_us=%u\n", (unsigned)work, (unsigned)span);
 		}
+#if CONFIG_AIR_PCM_TX
+		dl_text(t, "airp.pcm=");
+		for (unsigned i = 0; i < 10; i++)
+			dl_text(t, i == 9 ? "%x\n" : "%x,", (unsigned)rc.pcm_trace[i]);
+#endif
 		if (rc.lost_ms != 0) {
 			dl_text(t, "airp.copy_lost_ms=%u\nairp.copy_lost_regs=%x,%x,%x,%x\n", (unsigned)rc.lost_ms,
 				(unsigned)rc.lost_regs[0], (unsigned)rc.lost_regs[1], (unsigned)rc.lost_regs[2],

@@ -334,6 +334,7 @@ def p25_decode(job, *extra):
             pytest.fail(f"p25tool: {e}")
 
 
+@pytest.mark.feature("air_pcm_tx", optional=True)
 @pytest.mark.feature("p25")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -362,6 +363,7 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
             src = as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0
         group = v.get("p25.unit_call") != "1"
         job, grew = key_over(radio, sdr_bench, mhz, v)
+        radio.check_air_pcm(PTT_S)
     check_over(p25_decode(job), nac, tg, src, group, grew)
 
 

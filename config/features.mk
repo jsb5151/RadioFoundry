@@ -323,6 +323,17 @@ CONFIG_YSF ?= $(CONFIG_DMR)
 $(foreach f,AIR IMBE MBE2400 MBE SYNTH_LOCK,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived \
 	from CONFIG_P25, CONFIG_NXDN and CONFIG_YSF ($(origin CONFIG_$(f))): set those instead)))
 CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_YSF)),y,n)
+# A board with a measured transmit sample path selects the software pulse for continuous P25 and NXDN.
+# Leave the packed-symbol path available for comparison and builds without these modes.
+CONFIG_AIR_PCM_TX ?= $(if $(and $(filter y,$(BOARD_AIR_PCM_TX)),$(filter y,$(CONFIG_P25) $(CONFIG_NXDN))),y,n)
+ifeq ($(CONFIG_AIR_PCM_TX),y)
+ifneq ($(BOARD_AIR_PCM_TX),y)
+$(error CONFIG_AIR_PCM_TX=y needs a board with a transmit sample path)
+endif
+ifeq ($(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),)
+$(error CONFIG_AIR_PCM_TX=y needs CONFIG_P25=y or CONFIG_NXDN=y)
+endif
+endif
 # A board with no PCM path from the MCU to its speaker (BOARD_NO_PCM := y in its config.mk) has nothing to play the
 # codec's audio on: P25 and YSF VW receive and show calls there, without the codec. Unless its DMR modem carries the
 # microphone and the speaker as PCM (BOARD_MODEM_PCM := y, hal_dmr_modem_t.pcm_start): P25 and VW voice run on that
@@ -599,4 +610,4 @@ CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SI
 # Derived: the position service (core/position) is built for the GPS and for everything that reports our position
 CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS YSF,$(call feature_on,$(f)))),y,n)
 
-FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_TALKER_ALIAS DMR_SIGNALING BATTERY_SAVE CRASH_REPORT AUDIO_PROBE AIR_RAW BACKLIGHT_TEST DMR_DATA_CORE POSITION AIR IMBE MBE SYNTH_LOCK,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
+FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_TALKER_ALIAS DMR_SIGNALING BATTERY_SAVE CRASH_REPORT AUDIO_PROBE AIR_RAW BACKLIGHT_TEST DMR_DATA_CORE POSITION AIR AIR_PCM_TX IMBE MBE SYNTH_LOCK,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))

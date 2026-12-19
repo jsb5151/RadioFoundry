@@ -666,6 +666,9 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	}
 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
 				.copy_restarts = AIR->st.copy_restarts };
+#if CONFIG_AIR_PCM_TX
+	hrc7000_air_pcm_trace(c->pcm_trace);
+#endif
 	c->lost_ms = air_lost.ms;
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	hrc_irq_restore(s);

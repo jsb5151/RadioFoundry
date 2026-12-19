@@ -91,8 +91,8 @@ The factory calibration is in the page pool below 0xC9000. The owner's handset h
 
 ### 10.2 Continuous digital transmit levels
 
-The [HR_C7000 air provider](modem-hrc7000.md#103-deviation) uses these trial references in `board.mk`.
-They come from one handset with factory calibration. The corrected output is **untested on hardware**.
+The [HR_C7000 air provider](modem-hrc7000.md#103-deviation) uses these references in `board.mk` on the packed-symbol path.
+They come from one handset with factory calibration. The gain adjustment alone left appreciable modulation error.
 
 | Mode | Reference Hz | Original deviation at 150 MHz, Hz | Original deviation at 450 MHz, Hz |
 |---|---:|---:|---:|
@@ -106,6 +106,35 @@ original bytes. The calibration display gave 211 at 145 MHz and 70 at 435 MHz. R
 constant divided by whole MHz allows 203 or 204 at 150 MHz and 67 or 68 at 450 MHz. These are inferred values.
 The original 1820 Hz scaling would clamp either 150 MHz NXDN96 byte to 255. Check the actual bytes and deviation
 on both bands, then verify DMR before and after each air session. The factory calibration stays intact.
+
+#### Shaped transmit
+
+The DM-36 defaults to [shaped transmit](modem-hrc7000.md#shaped-transmit-through-fm-ram) for P25 and NXDN.
+Normal radio timeouts apply. Set `CONFIG_AIR_PCM_TX=n` to select the packed-symbol path and the three
+gain references above. For shaped transmit the board selects
+the counts per kHz in the table below, with the same 33-tap Q14 equalizer for both bands.
+The shared radio driver reads the transmit band selected when the radio was armed.
+
+| Profile | 150 MHz | 450 MHz |
+|---|---:|---:|
+| P25 | 1487 | 1472 |
+| NXDN48 | 1473 | 1478 |
+| NXDN96 | 1491 | 1472 |
+
+An SDR measured the following outer deviation and RMS modulation error from dummy load leakage.
+Each reported shaped call used a 15-second hold with a continuous carrier and exact sync at every
+frame interval. One additional 446 MHz NXDN96 recording had a timing discontinuity and was repeated.
+DMR was a 10-second control on each band. These are bench estimates from one handset at minimum power.
+
+| Mode | 146.4375 MHz | 446 MHz |
+|---|---:|---:|
+| P25 | 1809.8 Hz / 1.94% | 1785.8 Hz / 0.82% |
+| NXDN48 | 1053.3 Hz / 1.08% | 1044.7 Hz / 1.72% |
+| NXDN96 | 2411.8 Hz / 2.02% | 2380.8 Hz / 1.09% |
+| DMR | 1947.3 Hz / 1.82% | 1933.0 Hz / 1.87% |
+
+These values depend on the handset and measurement filter. Confirm them on a service monitor
+before transferring the settings to other radios. The DMR slot engine continues to use the factory calibration.
 
 ### 10.3 RadioFoundry storage
 

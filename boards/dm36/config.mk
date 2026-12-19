@@ -4,6 +4,8 @@
 # (PPP, ppp.md 6): on the bench 81 of 180 frames of a call got out
 CONFIG_NET_USRP ?= n
 include boards/dm32/config.mk
+# Measured FM RAM path, hardware-dm36.md 10.2
+BOARD_AIR_PCM_TX := y
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
 CONFIG_GPS ?= n

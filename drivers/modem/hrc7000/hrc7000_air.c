@@ -6,6 +6,9 @@
 #include "hrc7000_air.h"
 
 #if CONFIG_AIR	// the whole file
+#if CONFIG_AIR_PCM_TX
+#include "air/air_syms.h"
+#endif
 
 #define WORK_MODE_PHY		C7_WORK_MODE_PHY	// timeslot mode: on air back to back with every slot sent (10.2)
 #define L2_PHY_TX_MASTER	0x82u	// txen, tx_master_mode: own TX slot timing
@@ -49,8 +52,28 @@ static AIR_ISR void notify(hrc7000_air_t *a) { if (a->ops->notify != NULL) a->op
 
 // --- Pure ---
 
+#if CONFIG_AIR_PCM_TX
+static bool pcm_profile(const air_profile_t *p)
+{
+	if (p->timing != AIR_TIMING_CONTINUOUS || p->levels != 4 || p->shape_param != 20) {
+		return false;
+	}
+	if (p->shape == AIR_SHAPE_C4FM && !p->shaper) {
+		return p->sym_rate == 4800 && p->dev_outer_hz == 1800;
+	}
+	return p->shape == AIR_SHAPE_RRC && p->shaper == 1 &&
+	       ((p->sym_rate == 2400 && p->dev_outer_hz == 1050) ||
+		(p->sym_rate == 4800 && p->dev_outer_hz == 2400));
+}
+#endif
+
 uint32_t hrc7000_air_tx_fit(const air_profile_t *p)
 {
+#if CONFIG_AIR_PCM_TX
+	if (pcm_profile(p)) {
+		return AIR_FIT_TX | AIR_FIT_UNTESTED;	// the soft modem runs at the native symbol rate
+	}
+#endif
 	if (p->timing != AIR_TIMING_CONTINUOUS || (p->levels != 2 && p->levels != 4)) {
 		return 0;	// the chip keys slot by slot only as the DMR engine; its own slot clock is not the profile's
 	}
@@ -279,6 +302,97 @@ static AIR_ISR void write_half(hrc7000_air_t *a, const air_tx_chunk_t *c)
 	a->st.tx_slots++;
 }
 
+#if CONFIG_AIR_PCM_TX
+// The chip has one physical modulator. It plays two 32 ms halves, high byte first like the FM receive copy.
+// All filtering is in the modem task. The interrupt hands it the free half and checks that the preceding one
+// finished in time. No data is written to the DMR slot engine or its modulation register.
+#define PCM_HALF_US		(HALF * SAMPLE_US)
+#define PCM_TX_IRQ		(1u << 15)
+#define PCM_TX_SOURCE		1u
+#define PCM_TX_RAM		(C7_TX_RAM + 0x30u)
+#define PCM_AUDIO_BITS		(PCM_TX_SOURCE | C7_AUDIO_FM_PLAY | C7_AUDIO_RING_PLAY | C7_AUDIO_SIDETONE)
+_Static_assert(PCM_TX_RAM + 4u * HALF <= C7_RX_RAM, "FM transmit buffer overlaps receive RAM");
+
+// Diagnostic words survive a failed key-up so the bench can inspect the hardware handoff after unkey.
+static uint32_t trace[10];
+
+void hrc7000_air_pcm_trace(uint32_t out[10])
+{
+	memcpy(out, trace, sizeof trace);
+}
+
+static struct {
+	hrc7000_air_t *owner;
+	air_softmodem_tx_t filter;
+	uint32_t mask, bw, coef, mod, audio;
+	uint16_t pos;
+	uint8_t idle_at, at, n, drain;
+	volatile uint8_t pending, previous;
+	int16_t samples[10];
+	int16_t stage[HALF];
+} pcm;
+
+// The board supplies the measured PCM path. The filter folds this correction into the pulse table once at key-up.
+static bool pcm_begin(hrc7000_air_t *a)
+{
+	if (pcm.owner != NULL || !air_softmodem_tx_filter_open(&pcm.filter, a->p, hrc7000_air_pcm_path(a->p))) {
+		return false;
+	}
+	memset(trace, 0, sizeof trace);
+	pcm.owner = a;
+	pcm.pos = pcm.idle_at = pcm.at = pcm.n = pcm.drain = pcm.pending = pcm.previous = 0;
+	pcm.mask = r(a, C7_SYS_INTERP_MASK);
+	pcm.bw = r(a, C7_FM_BANDWIDTH);
+	pcm.coef = r(a, C7_FM_DEV_COEF);
+	pcm.mod = r(a, C7_FM_MOD);
+	pcm.audio = a->dev->audio_ctl & PCM_AUDIO_BITS;
+
+	a->copy = false;
+	a->tail = a->head;
+	a->tick_any = a->pa = a->stalled = a->underrun = false;
+	a->lead = 1;	// one full idle half after the silent prime
+	w(a, C7_SYS_INTERP_MASK, 0);
+	w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+	w(a, C7_LAYER2_SLOTON, 0);
+	w(a, C7_FM_PTT, 0);
+	w(a, C7_WORK_MODE, C7_WORK_MODE_FM);
+	w(a, C7_FM_MOD, pcm.mod & ~0x1Fu);	// no subtones or signaling
+	w(a, C7_FM_BANDWIDTH, 0);		// no speech band-pass or pre-emphasis
+	w(a, C7_FM_DEV_COEF, 0x0F0A25u);
+	hrc7000_audio_bits(a->dev, PCM_TX_SOURCE, PCM_AUDIO_BITS);
+	for (unsigned i = 0; i < 4u * HALF; i++) {
+		a->dev->buf[PCM_TX_RAM + i] = 0;
+	}
+	w(a, C7_SYS_INTERP_CLEAR, PCM_TX_IRQ | SYS_PHY_RDY | C7_SYS_FM_RX);
+	w(a, C7_SYS_INTERP_MASK, PCM_TX_IRQ);
+	a->t_begin = now(a);
+	w(a, C7_FM_PTT, 1);
+	trace[0] = r(a, C7_AUDIO_CONTROL);
+	trace[1] = r(a, C7_FM_ADDR_SW);
+	// lock() masks modem interrupts, but the modem task can still poll here. Publish START last
+	// so the watchdog cannot time out a half-configured transmitter using the old start time.
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	a->tx = HRC7000_AIR_START;
+	return true;
+}
+
+static AIR_ISR void pcm_release(hrc7000_air_t *a)
+{
+	trace[6] = r(a, C7_SYS_INTERP_LIST);
+	trace[7] = r(a, C7_FM_ADDR_SW);
+	trace[8] = (r(a, C7_FM_PTT) << 24) | (r(a, C7_WORK_MODE) << 16) | r(a, C7_SYS_INTERP_MASK);
+	trace[9] = now(a) - a->t_begin;
+	w(a, C7_FM_PTT, 0);
+	w(a, C7_SYS_INTERP_MASK, pcm.mask);
+	w(a, C7_SYS_INTERP_CLEAR, PCM_TX_IRQ);
+	w(a, C7_FM_MOD, pcm.mod);
+	w(a, C7_FM_BANDWIDTH, pcm.bw);
+	w(a, C7_FM_DEV_COEF, pcm.coef);
+	hrc7000_audio_bits(a->dev, pcm.audio, PCM_AUDIO_BITS);
+	pcm.owner = NULL;
+}
+#endif
+
 // The transmission ends now: PA off, the queue dropped, the modulation bytes back, receiving (chip: the registers may
 // be written)
 static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
@@ -293,6 +407,11 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	a->txq_tail = a->txq_head;
 	a->end_req = false;
 	a->last_due = false;
+#if CONFIG_AIR_PCM_TX
+	if (pcm.owner == a) {
+		pcm_release(a);
+	}
+#endif
 	if (chip) {
 		if (a->mod_saved) {
 			w(a, C7_RF_MOD_BIAS, a->mod_bias);
@@ -311,6 +430,128 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	ev_push_arg(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
 	a->stalled = false;
 }
+
+#if CONFIG_AIR_PCM_TX
+static AIR_ISR void pcm_tick(hrc7000_air_t *a, uint32_t t)
+{
+	uint32_t addr = r(a, C7_FM_ADDR_SW);
+	if (!trace[2]++) {
+		trace[3] = addr;
+		trace[4] = t - a->t_begin;
+		// The first edge can be the initial buffer request. Prime both halves with silence. Wait
+		// for the next edge and an alternating 1/2 selector before handing any samples to the chip.
+		a->tick_any = true;
+		a->t_tick = t;
+		return;
+	}
+	if (trace[2] == 2) {
+		trace[5] = addr;
+		pcm.previous = (uint8_t)(trace[3] & 3u);
+	}
+	uint8_t sw = (uint8_t)(addr & 3u);
+	if (sw == 0 || sw > 2 || (unsigned)sw + pcm.previous != 3u || pcm.pending ||
+	    (a->tick_any && (t - a->t_tick < PCM_HALF_US / 2u || t - a->t_tick > PCM_HALF_US * 3u / 2u))) {
+		a->st.stalls++;
+		a->stalled = true;
+		tx_stop(a, t, true);
+		return;
+	}
+	a->tick_any = true;
+	a->t_tick = t;
+	if (pcm.drain && --pcm.drain == 0) {
+		tx_stop(a, t, true);
+		return;
+	}
+	pcm.previous = pcm.pending = sw;
+	if (!a->pa) {
+		// Key only after the sample clock starts and the board has armed its continuous burst path.
+		a->ops->rf(a->ops->ctx, true);
+		a->ops->pa_arm(a->ops->ctx);
+		a->pa = true;
+	}
+}
+
+static uint8_t pcm_symbol(hrc7000_air_t *a, uint16_t sample)
+{
+	if (a->tx == HRC7000_AIR_LAST || a->tx == HRC7000_AIR_TAIL) {
+		return AIR_SOFTMODEM_TX_NONE;
+	}
+	if (a->lead == 0 && txq_count(a)) {
+		air_tx_chunk_t *c = &a->buf->txq[a->txq_tail % HRC7000_AIR_TXQ];
+		uint8_t sym = air_sym_get(c->syms, pcm.pos++);
+		if (a->tx == HRC7000_AIR_START) {
+			uint32_t dt = (1000000u * pcm.filter.lead + 500000u) / a->p->sym_rate;
+			ev_push(a, AIR_EV_TX_STARTED, a->t_tick + PCM_HALF_US + SAMPLE_US * sample + dt);
+			a->tx = HRC7000_AIR_RUN;
+		}
+		a->underrun = false;
+		if (pcm.pos == c->nsyms) {
+			if (c->flags & AIR_TX_LAST) {
+				a->tx = HRC7000_AIR_LAST;
+			}
+			pcm.pos = 0;
+			a->txq_tail++;
+			ev_push(a, AIR_EV_TX_SPACE, a->t_tick);
+		}
+		return sym;
+	}
+	if (a->lead == 0) {
+		if (a->end_req) {
+			a->tx = HRC7000_AIR_LAST;
+			return AIR_SOFTMODEM_TX_NONE;
+		}
+		if (!a->underrun) {
+			a->st.tx_underruns++;
+			a->underrun = true;
+			ev_push(a, AIR_EV_TX_UNDERRUN, a->t_tick + PCM_HALF_US + SAMPLE_US * sample);
+		}
+	}
+	return air_sym_get(&a->p->idle, pcm.idle_at++ & 3u);
+}
+
+// Generate exactly one half per request. The pulse is band limited below 3 kHz. Keep every third 24 kHz
+// sample continuously across symbols, chunks and RAM halves, including the last symbol's filter tail.
+static void pcm_poll(hrc7000_air_t *a)
+{
+	if (!pcm.pending) {
+		return;
+	}
+	if (a->tx == HRC7000_AIR_LAST) {
+		a->tx = HRC7000_AIR_TAIL;
+		pcm.drain = 2;	// this half includes the tail, the other half plays first
+	}
+	for (uint16_t i = 0; i < HALF; i++) {
+		if (pcm.at >= pcm.n) {
+			uint8_t dibit = pcm_symbol(a, i);
+			pcm.at -= pcm.n;
+			pcm.n = air_softmodem_tx_sym(&pcm.filter, dibit, pcm.samples);
+		}
+		pcm.stage[i] = pcm.samples[pcm.at];
+		pcm.at += 3;
+	}
+	if (a->lead) {
+		a->lead--;
+		// A 32 ms request can straddle two chunks. Give the encoder a refill opportunity even
+		// when the header primed just one whole chunk and the framer still has its partial one.
+		if (txq_count(a) < HRC7000_AIR_TXQ) ev_push(a, AIR_EV_TX_SPACE, a->t_tick);
+	}
+	uint32_t t = now(a);
+	if (t - a->t_tick >= PCM_HALF_US - 2000u || (r(a, C7_FM_ADDR_SW) & 3u) != pcm.pending) {
+		a->st.stalls++;
+		a->stalled = true;
+		tx_stop(a, t, true);
+		return;
+	}
+	volatile uint8_t *ram = &a->dev->buf[PCM_TX_RAM + (pcm.pending - 1u) * HALF * 2u];
+	for (unsigned i = 0; i < HALF; i++) {
+		uint16_t v = (uint16_t)pcm.stage[i];
+		ram[2u * i] = (uint8_t)(v >> 8);
+		ram[2u * i + 1u] = (uint8_t)v;
+	}
+	pcm.pending = 0;
+	a->st.tx_slots++;
+}
+#endif
 
 // A slot boundary: set up the slot that goes on air about 5 ms from now
 static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
@@ -382,6 +623,15 @@ AIR_ISR void hrc7000_air_isr_sys(hrc7000_air_t *a)
 		// is the same event, read before its clear took
 		uint32_t fresh = list & ~seen;
 		seen |= list;
+#if CONFIG_AIR_PCM_TX
+		if (pcm.owner == a) {
+			if (fresh & PCM_TX_IRQ) {
+				pcm_tick(a, t);
+				any = true;
+			}
+			continue;
+		}
+#endif
 		if ((fresh & C7_SYS_FM_RX) != 0 && a->copy) {
 			take_half(a, t);
 			any = true;
@@ -399,6 +649,11 @@ AIR_ISR void hrc7000_air_isr_sys(hrc7000_air_t *a)
 AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a)
 {
 	w(a, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
+#if CONFIG_AIR_PCM_TX
+	if (pcm.owner == a) {
+		return;
+	}
+#endif
 	if (a->tx != HRC7000_AIR_RX) {
 		boundary(a, now(a));
 		notify(a);
@@ -408,6 +663,11 @@ AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a)
 AIR_ISR void hrc7000_air_isr_rftx(hrc7000_air_t *a)
 {
 	w(a, C7_INTERP_CLEAR, C7_INT_RF_TX);
+#if CONFIG_AIR_PCM_TX
+	if (pcm.owner == a) {
+		return;
+	}
+#endif
 	// Once per key-up, the RF TX lead before the first slot sent: the board's TX on runs from it, then held to the end
 	if (a->tx != HRC7000_AIR_RX && !a->pa) {
 		a->ops->rf(a->ops->ctx, true);
@@ -624,6 +884,17 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 	if (a->open && a->tx != HRC7000_AIR_RX) {
 		uint32_t t = now(a);
 		uint32_t last = a->tick_any ? a->t_tick : a->t_begin;
+#if CONFIG_AIR_PCM_TX
+		if (pcm.owner == a) {
+			if (t - last > (a->pa ? 2u : 5u) * PCM_HALF_US) {
+				a->st.stalls++;
+				a->stalled = true;
+				tx_stop(a, t, true);
+			} else {
+				pcm_poll(a);
+			}
+		} else
+#endif
 		if ((uint32_t)(t - last) > STALL_US || (!a->pa && (uint32_t)(t - a->t_begin) > NO_KEY_US)) {
 			a->st.stalls++;		// no slot clock or no RF TX interrupt: never leave the PA up without them
 			a->stalled = true;
@@ -660,6 +931,13 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 	lock(a);
 	bool ok = a->open && a->tx == HRC7000_AIR_RX && !a->suspended && (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
 
+#if CONFIG_AIR_PCM_TX
+	if (ok && pcm_profile(a->p)) {
+		ok = pcm_begin(a);
+		unlock(a);
+		return ok;
+	}
+#endif
 	if (ok) {
 		a->copy = false;	// the chip leaves FM: no copy halves while it sends
 		// The modulation bytes the board wrote at hal_radio_t.tx() for this channel, scaled to the profile; back after
