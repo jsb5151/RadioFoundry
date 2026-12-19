@@ -42,8 +42,18 @@
 #define HRC7000_AIR_RATE_HZ	8000u
 #define HRC7000_AIR_RX_LO_HZ	0u	// with the band-pass off (10.1: not measured)
 #define HRC7000_AIR_RX_HI_HZ	2650u	// the copy's -3 dB edge through the RF chip, flat (10.1)
-#define HRC7000_AIR_DMR_DEV_HZ	1820u	// outer deviation the board's DMR modulation bytes give (measured, 10.3), not
-					// DMR's nominal 1944 Hz
+#define HRC7000_AIR_DMR_DEV_HZ	1820u	// default air reference (10.3), independent of DMR's nominal 1944 Hz
+
+// A board can supply measured references for specific profiles. Leave other profiles at the original scaling.
+#ifndef HRC7000_AIR_P25_REF_HZ
+#define HRC7000_AIR_P25_REF_HZ HRC7000_AIR_DMR_DEV_HZ
+#endif
+#ifndef HRC7000_AIR_NXDN48_REF_HZ
+#define HRC7000_AIR_NXDN48_REF_HZ HRC7000_AIR_DMR_DEV_HZ
+#endif
+#ifndef HRC7000_AIR_NXDN96_REF_HZ
+#define HRC7000_AIR_NXDN96_REF_HZ HRC7000_AIR_DMR_DEV_HZ
+#endif
 
 // The large buffers. The board hands over memory the DMR slot engine leaves unused while the chip is held (its event
 // queue), so a session costs no RAM of its own: hence may_alias
@@ -132,8 +142,8 @@ typedef struct hrc7000_air {
 // Pure: what the chip can do with a profile, transmit side (AIR_FIT_TX and its qualifiers); the receive side is the
 // soft modem's on the tap (air_softmodem_rx_fit)
 uint32_t hrc7000_air_tx_fit(const air_profile_t *p);
-// Pure: RF_MOD_BIAS for a profile from the board's DMR value: both modulation bytes scaled by dev_outer_hz /
-// HRC7000_AIR_DMR_DEV_HZ (deviation is linear in them, 10.2), the bias bits kept
+// Pure: scale both modulation bytes of the board's DMR value by dev_outer_hz / profile reference (10.3).
+// Keep the bias bits.
 uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias);
 
 // buf and sm: memory the board lends while the chip is held (the slot engine's queues); tap_desc: the board's

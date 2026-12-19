@@ -266,6 +266,7 @@ static void setup(void)
 	prof.sym_rate = 4800;
 	prof.levels = 4;
 	prof.shape = AIR_SHAPE_C4FM;
+	prof.shape_param = 20;
 	prof.dev_outer_hz = 1800;
 	prof.timing = AIR_TIMING_CONTINUOUS;
 	prof.idle = IDLE;
@@ -326,6 +327,7 @@ static void test_pure(void)
 	// Deviation is linear in the modulation bytes: both scaled, the bias half kept
 	p.dev_outer_hz = HRC7000_AIR_DMR_DEV_HZ;
 	CHECK(hrc7000_air_mod_bias(&p, DMR_MOD_BIAS) == DMR_MOD_BIAS);
+	p.shape_param = 25;	// outside the calibrated profiles
 	p.dev_outer_hz = 1800;	// 0x4A * 1800 / 1820 = 73.2 -> 73
 	CHECK(hrc7000_air_mod_bias(&p, DMR_MOD_BIAS) == 0x01E94949u);
 	p.dev_outer_hz = 2880;	// 117.1 -> 117, 0x21: 52.2 -> 52
@@ -334,6 +336,61 @@ static void test_pure(void)
 	CHECK((hrc7000_air_mod_bias(&p, 0x0000FFFFu) & 0xFFFFu) == 0xFFFFu);
 	p.dev_outer_hz = 1;
 	CHECK((hrc7000_air_mod_bias(&p, DMR_MOD_BIAS) & 0xFFFFu) == 0x0101u);
+}
+
+// Round from the original modulation bytes, even if an intermediate scaling would have saturated.
+static uint32_t expected_byte(uint32_t b, uint32_t hz, uint32_t ref)
+{
+	uint32_t v = (2u * b * hz / ref + 1u) / 2u;
+	return v == 0 ? 1 : v > 255 ? 255 : v;
+}
+
+static void test_profile_gain(void)
+{
+	static const struct {
+		uint16_t rate, dev, ref;
+		uint8_t shape, shaper;
+	} cases[] = {
+		{ 4800, 1800, HRC7000_AIR_P25_REF_HZ, AIR_SHAPE_C4FM, 0 },
+		{ 2400, 1050, HRC7000_AIR_NXDN48_REF_HZ, AIR_SHAPE_RRC, 1 },
+		{ 4800, 2400, HRC7000_AIR_NXDN96_REF_HZ, AIR_SHAPE_RRC, 1 },
+		{ 4800, 2700, 1820, AIR_SHAPE_RRC, 0 },	// YSF
+		{ 4800, 1944, 1820, AIR_SHAPE_RRC, 0 },
+		{ 4800, 2400, 1820, AIR_SHAPE_RRC, 0 },
+		{ 4800, 1050, 1820, AIR_SHAPE_RRC, 1 },
+		{ 4800, 1800, 1820, AIR_SHAPE_C4FM, 1 },
+	};
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		setup();
+		prof.sym_rate = cases[i].rate;
+		prof.dev_outer_hz = cases[i].dev;
+		prof.shape = cases[i].shape;
+		prof.shaper = cases[i].shaper;
+		uint32_t fit = hrc7000_air_tx_fit(&prof);
+		CHECK((fit & AIR_FIT_TX) != 0);
+		CHECK(((fit & AIR_FIT_SHAPE_APPROX) != 0) == (prof.shaper || prof.shape == AIR_SHAPE_C4FM));
+		for (uint32_t b = 0; b <= 255; b++) {
+			uint32_t hi = expected_byte(b, prof.dev_outer_hz, cases[i].ref);
+			uint32_t lo = expected_byte(255 - b, prof.dev_outer_hz, cases[i].ref);
+			CHECK(hrc7000_air_mod_bias(&prof, 0xFA120000u | b << 8 | (255 - b)) ==
+			      (0xFA120000u | hi << 8 | lo));
+		}
+		REG(C7_RF_MOD_BIAS) = 0x01E9CB44u;
+		CHECK(hrc7000_air_open(A, &prof, fit, on_event, NULL));
+		air_tx_chunk_t c = chunk(0, 144, 0);
+		CHECK(hrc7000_air_tx_queue(A, &c) && hrc7000_air_tx_begin(A));
+		CHECK(REG(C7_RF_MOD_BIAS) == (0x01E90000u | expected_byte(203, cases[i].dev, cases[i].ref) << 8 |
+					      expected_byte(68, cases[i].dev, cases[i].ref)));
+		hrc7000_air_tx_abort(A);
+		hrc7000_air_close(A, true);
+		CHECK(REG(C7_RF_MOD_BIAS) == 0x01E9CB44u && dmr_set_up());
+	}
+	setup();
+	prof.timing = AIR_TIMING_TDMA;
+	CHECK(hrc7000_air_mod_bias(&prof, DMR_MOD_BIAS) == 0x01E94949u);
+	prof.timing = AIR_TIMING_CONTINUOUS;
+	prof.levels = 2;
+	CHECK(hrc7000_air_mod_bias(&prof, DMR_MOD_BIAS) == 0x01E94949u);
 }
 
 static void test_tap(void)
@@ -454,7 +511,8 @@ static void test_tx(void)
 
 	CHECK(hrc7000_air_tx_begin(A));
 	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && REG(C7_LAYER2_CONTROL) == 0x82u && REG(C7_AUDIO_BUFFER_CLR) == 3);
-	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u && REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
+	uint32_t mod = expected_byte(74, 1800, HRC7000_AIR_P25_REF_HZ);
+	CHECK(REG(C7_RF_MOD_BIAS) == (0x01E90000u | mod << 8 | mod) && REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
 	// A board that sets its lead in tx() (a retune during the transmission): the chip's tx_pre_on stays
 	hrc7000_set_rf_tx_lead(&dev, 16);
 	CHECK(REG(C7_RF_CONTROL) == 0x0004101Au);
@@ -890,6 +948,7 @@ static void test_fuzz(void)
 int main(void)
 {
 	test_pure();
+	test_profile_gain();
 	test_tap();
 	test_rx_session();
 	test_tx();

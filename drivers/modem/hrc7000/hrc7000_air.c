@@ -29,6 +29,8 @@
 #define NO_KEY_US		200000u	// transmitting this long without an RF TX interrupt: dropped
 
 _Static_assert((HRC7000_AIR_RING % HALF) == 0 && HRC7000_AIR_RING / HALF == 2, "the ring is two copy halves");
+_Static_assert(HRC7000_AIR_P25_REF_HZ > 0 && HRC7000_AIR_NXDN48_REF_HZ > 0 && HRC7000_AIR_NXDN96_REF_HZ > 0,
+	       "air deviation references must be positive");
 
 // The interrupt path runs from RAM on the SoC: flash busy time would add jitter to the 5 ms a slot boundary leaves for
 // the next half (modem-hrc7000.md 9 #15). Host builds have no such section
@@ -58,7 +60,7 @@ uint32_t hrc7000_air_tx_fit(const air_profile_t *p)
 	} else if (p->sym_rate != 4800u) {
 		return 0;
 	}
-	if (p->shape != AIR_SHAPE_RRC || p->shape_param != 20u) {
+	if (p->shape != AIR_SHAPE_RRC || p->shape_param != 20u || p->shaper != 0) {
 		f |= AIR_FIT_SHAPE_APPROX;	// the chip's own DMR pulse: root raised cosine, roll-off 0.2
 	}
 	// The modulation bytes scale from a byte calibrated near 0x4A at 1944 Hz: 1 to 255 covers about 26 Hz to 6.7 kHz
@@ -68,16 +70,38 @@ uint32_t hrc7000_air_tx_fit(const air_profile_t *p)
 	return f;
 }
 
-static uint32_t scale_byte(uint32_t b, uint16_t dev)
+// A single fixed transmit pulse gives different levels at each receiver's decision point. Only use a board's
+// measurements for the continuous four-level profiles they describe. The DMR slot engine bypasses this path.
+static uint32_t reference_hz(const air_profile_t *p)
 {
-	uint32_t v = (b * dev + HRC7000_AIR_DMR_DEV_HZ / 2u) / HRC7000_AIR_DMR_DEV_HZ;
+	if (p->timing == AIR_TIMING_CONTINUOUS && p->levels == 4 && p->shape_param == 20) {
+		if (p->shape == AIR_SHAPE_C4FM && !p->shaper && p->sym_rate == 4800 && p->dev_outer_hz == 1800) {
+			return HRC7000_AIR_P25_REF_HZ;
+		}
+		if (p->shape == AIR_SHAPE_RRC && p->shaper == 1) {
+			if (p->sym_rate == 2400 && p->dev_outer_hz == 1050) {
+				return HRC7000_AIR_NXDN48_REF_HZ;
+			}
+			if (p->sym_rate == 4800 && p->dev_outer_hz == 2400) {
+				return HRC7000_AIR_NXDN96_REF_HZ;
+			}
+		}
+	}
+	return HRC7000_AIR_DMR_DEV_HZ;
+}
+
+static uint32_t scale_byte(uint32_t b, uint16_t dev, uint32_t ref)
+{
+	uint32_t v = (b * dev + ref / 2u) / ref;
 	return v < 1u ? 1u : v > 255u ? 255u : v;
 }
 
 uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias)
 {
-	uint32_t mod2 = scale_byte((dmr_mod_bias >> 8) & 0xFFu, p->dev_outer_hz);
-	uint32_t mod1 = scale_byte(dmr_mod_bias & 0xFFu, p->dev_outer_hz);
+	// Scale the original bytes once. An intermediate scaling at the default reference can already clip.
+	uint32_t ref = reference_hz(p);
+	uint32_t mod2 = scale_byte((dmr_mod_bias >> 8) & 0xFFu, p->dev_outer_hz, ref);
+	uint32_t mod1 = scale_byte(dmr_mod_bias & 0xFFu, p->dev_outer_hz, ref);
 	return (dmr_mod_bias & 0xFFFF0000u) | mod2 << 8 | mod1;
 }
 

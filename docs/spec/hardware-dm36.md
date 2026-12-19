@@ -89,6 +89,24 @@ The owner's 16 MiB SPI NOR reported JEDEC ID 85 20 18. Populated stock ranges ex
 
 The factory calibration is in the page pool below 0xC9000. The owner's handset had one page tagged 2 at 0x78000. A calibration reading from an earlier build is evidence for that handset only.
 
+### 10.2 Continuous digital transmit levels
+
+The [HR_C7000 air provider](modem-hrc7000.md#103-deviation) uses these trial references in `board.mk`.
+They come from one handset with factory calibration. The corrected output is **untested on hardware**.
+
+| Mode | Reference Hz | Original deviation at 150 MHz, Hz | Original deviation at 450 MHz, Hz |
+|---|---:|---:|---:|
+| P25 | 1771 | 1751 / 1745 | 1753.5 / 1747 |
+| NXDN48 | 2154 | 1240.5 / 1261.4 | 1232 / 1242.5 |
+| NXDN96 | 2252 | 2782 / 2779 | 2987 / 3040 |
+
+Each pair gives the service monitor and the settled SDR estimate. For each mode average
+`measured Hz × original byte / transmitted byte` equally over both instruments, both frequencies and the possible
+original bytes. The calibration display gave 211 at 145 MHz and 70 at 435 MHz. Rounding each band's calibration
+constant divided by whole MHz allows 203 or 204 at 150 MHz and 67 or 68 at 450 MHz. These are inferred values.
+The original 1820 Hz scaling would clamp either 150 MHz NXDN96 byte to 255. Check the actual bytes and deviation
+on both bands, then verify DMR before and after each air session. The factory calibration stays intact.
+
 ### 10.3 RadioFoundry storage
 
 The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000.

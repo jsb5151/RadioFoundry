@@ -1181,13 +1181,27 @@ The wrong symbols at 140-142 matched the chunk written into the same half two sl
 
 ### 10.3 Deviation
 
-The modulation bytes of RF_MOD_BIAS (b15:8, b7:0), which the board writes for DMR at its TX on, are scaled by
-dev_outer_hz / 1820 and clamped to 1..255; b31:16 stay. 1820 Hz is the outer deviation the calibrated DMR bytes give,
-not DMR's nominal 1944 Hz: scaled by 1800 / 1944 they gave 1685 Hz (93.6 % of P25's 1800 Hz) measured from the SDR
-bench's I/Q, which leaves an MMDVM hotspot little room for its own offset. Deviation is linear in them, about
-25 Hz per step through zero, and 0x118 and FM_DEV_COEF don't move it (measured on one HR_C7000 radio).
-Outside 100-6000 Hz the fit says `AIR_FIT_DEV_APPROX`. The pulse filter is the chip's own (raised cosine for DMR), so
-every shape but RRC 0.2 is `AIR_FIT_SHAPE_APPROX`.
+At TX start the driver saves the board's RF_MOD_BIAS and scales each of b15:8 and b7:0 by
+`dev_outer_hz / reference_hz`, rounding once and clamping to 1..255. It keeps b31:16 and restores the original
+word at TX stop. The DMR slot engine bypasses this scaling. Outside 100-6000 Hz the fit says `AIR_FIT_DEV_APPROX`.
+
+The default reference is 1820 Hz. On one HR_C7000 radio, scaling the DMR bytes by 1800 / 1944 gave 1685 Hz
+(93.6 % of P25's 1800 Hz) on the SDR bench. Deviation there was linear at about 25 Hz per step through zero,
+and 0x118 and FM_DEV_COEF had no effect.
+
+The chip sends its own 4800-symbol/s DMR pulse (root raised cosine, roll-off 0.2). A receiver's filter changes
+the apparent outer level. A board can supply an effective reference in Hz for each measured continuous four-level
+profile with roll-off 0.2. All other profiles keep the default.
+
+| Board definition | Requested pulse | Symbols/s | Outer Hz |
+|---|---|---:|---:|
+| `HRC7000_AIR_P25_REF_HZ` | C4FM | 4800 | 1800 |
+| `HRC7000_AIR_NXDN48_REF_HZ` | RRC with sinc | 2400 | 1050 |
+| `HRC7000_AIR_NXDN96_REF_HZ` | RRC with sinc | 4800 | 2400 |
+
+All three return `AIR_FIT_SHAPE_APPROX`. The PHY takes packed dibits and applies no NXDN sinc shaper.
+At 2400 symbols/s the framer supplies each dibit twice. A change in gain leaves the interference between
+adjacent symbols in place.
 
 ### 10.4 Checked on a radio, and open
 
