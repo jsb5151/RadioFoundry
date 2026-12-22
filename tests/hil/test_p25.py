@@ -375,12 +375,21 @@ def test_p25_pattern_off_air(radio, sdr_bench, pytestconfig):
             radio.go_home()
         assert p25_view(radio).get("p25.pattern") == "0"
     assert grew == (0, 0), "test pattern counted as a voice call or the transmit queue ran dry"
-    units = [d for d in p25_decode(job) if d["ev"] == "unit"]
-    assert len(units) >= 4
-    # The receiver may acquire sync on the second LDU.
+    check_1011(p25_decode(job))
+
+
+def check_1011(lines):
+    units = [d for d in lines if d["ev"] == "unit"]
+    # No terminator. The receiver can coast past the carrier, and PTT release can cut the last LDU short.
+    while units and units[-1]["no_sync"]:
+        units.pop()
+    assert abs(len(units) - PTT_S * 1000 / LDU_MS) <= 2, f"{len(units)} LDUs in {PTT_S} s"
+    # The receiver may acquire sync on the second LDU. Check the payload up to the last observed sync.
     for i, u in enumerate(units, start=int(units[0]["name"] == "LDU2")):
         assert u["name"] == ("LDU1", "LDU2")[i % 2] and u["nac"] == 0x293
-        assert [f["imbe"] for f in u["voice"]] == [f"09b0880cc621f680a8260{(i + j) % 2}" for j in range(9)]
+        assert not u["no_sync"] and 0 <= u["nid_errs"] <= MAX_NID_ERRS
+        if u is not units[-1]:
+            assert [f["imbe"] for f in u["voice"]] == [f"09b0880cc621f680a8260{(i + j) % 2}" for j in range(9)]
 
 
 @pytest.mark.feature("air_pcm_tx", optional=True)
