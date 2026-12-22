@@ -56,8 +56,8 @@ through room for its broadcasts; the expect file gives each unit's symbol positi
 (CH in hex: identifier in the top four bits; default from unit 10), --reg a registration response (RV 0 accept, 1
 fail, 2 deny, 3 refused; from unit 5), --aff an affiliation response (from unit 8), --deny and --queue a deny or
 queued response to a group voice request (REASON 0x10 and 0x2F unless given; from unit 12). Play the file in a loop
-for a site that keeps answering. decode and disc with --trunk take trunking units too and print each block's message;
-with a cc expect file they compare blocks.
+for a site that keeps answering. decode and disc read signaling blocks even in conventional mode. Use --trunk
+to include packet data units too. With a cc expect file they compare blocks.
 
 inbound writes the bursts a radio sends on the control channel's inbound frequency: a registration request, an
 affiliation request and a group voice request, one block each, --gap idle symbols around them. decode and disc with
@@ -518,7 +518,15 @@ def cmd_selftest(a):
                 note = f"; soft modem: {len(syncs)} syncs (scale unknown: no level in Hz)"
             print(f"     {what}{note}")
             check(what, r["units_matched"] >= n_units - slack and r["voice_frames_wrong_fec"] <= 5 * slack, r)
-        # A control channel: every block back, as symbols and through the C4FM model; none without --trunk
+        # A conventional receiver should hear the framed tone and ignore unframed test symbols.
+        for name, frames in (("1011", 18), ("v52", 0)):
+            run(["pattern", p("test.dibits"), name])
+            st = run(["decode", p("test.dibits")])[-1]
+            ok = st["voice_out"] == frames and st["call"]["voice_bits"] == 0 and st["call"]["voice_bad"] == 0
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: {st['voice_out']} voice frames, expected {frames}")
+            if not ok:
+                fails.append(name)
+        # A control channel: every block back, as symbols and through the C4FM model
         run(["cc", p("cc.dibits"), p("cc.json"), "--units", 60, "--grant", "100:100a:1001", "--grant-at", 20])
         with open(p("cc.json")) as f:
             ec = json.load(f)
@@ -535,9 +543,14 @@ def cmd_selftest(a):
                   f"{r['blocks_expected']}, CRC failed {r['crc_failed']}, grants {grants}")
             if not ok or grants != 40:
                 fails.append(what)
-        r = compare_cc(run(["decode", p("cc.dibits")]), ec)
-        print(f"{'ok  ' if r['blocks_found'] == 0 else 'FAIL'} cc without --trunk: no blocks taken")
-        if r["blocks_found"]:
+        # Conventional RX reads TSDUs to recognize blocked systems (p25_rx.c), without starting a call.
+        lines = run(["decode", p("cc.dibits")])
+        r = compare_cc(lines, ec)
+        ok = (r["blocks_found"] == r["blocks_expected"] and r["crc_failed"] == 0
+              and lines[-1]["call"]["calls"] == 0 and lines[-1]["voice_out"] == 0)
+        print(f"{'ok  ' if ok else 'FAIL'} cc without --trunk: {r['blocks_found']} blocks, "
+              f"{lines[-1]['voice_out']} voice frames")
+        if not ok:
             fails.append("cc without --trunk")
         # A site answering unit 1234567: registration, affiliation to TG 201, a grant, a deny to another unit
         run(["cc", p("site.dibits"), p("site.json"), "--units", 40, "--tx-offset", -45000000, "--reg", 1234567,
@@ -623,7 +636,7 @@ def main(argv=None):
         s.add_argument("--expect", default=None, help="a gen expect file to compare with")
         s.add_argument("--nac", default=None, help="hex: take only this NAC (F7E: any, the default)")
         s.add_argument("--json", action="store_true", help="the JSON lines as they are")
-        s.add_argument("--trunk", action="store_true", help="take trunking signaling and packets too, and print them")
+        s.add_argument("--trunk", action="store_true", help="take packet data units as well as trunking signaling")
         s.add_argument("--inbound", action="store_true", help="as --trunk, the blocks read as a radio's inbound ones")
 
     d = sub.add_parser("decode", help="symbols through the framer and the call layer")
