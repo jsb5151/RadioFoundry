@@ -9,6 +9,7 @@ than its sources).
     p25tool.py gen OUT.dibits --expect EXP.json [--nac 293] [--tg N | --dst N] [--src N] [--pairs N]
                [--voice HEX22 | --random-voice SEED | --voice-file FILE] [--ss unknown|talkaround|busy|idle] [--lead N] [--tail N]
                [--ber P --seed S] [--emergency] [--unpacked]
+    p25tool.py pattern OUT.dibits NAME [--repeats N] [--unpacked]
     p25tool.py decode IN.dibits [--expect EXP.json] [--unpacked | --air-jsonl] [--soft FILE] [--nac 293]
     p25tool.py disc IN.raw --rate HZ [--full HZ | --counts-per-khz N] [--invert] [--bits 8 --shift S] [--skip S]
                [--slope-hz HZ] [--eq T0,T1,...[@AT]] [--meta IN.json] [--expect EXP.json]
@@ -30,6 +31,9 @@ tests/data/voice/test_transmission.imbe holds them; its last one repeats). The d
 packing (four a byte, the first in bits 7-6; 01 +3, 00 +1, 10 -1, 11 -3), which the bench's fsk4 transmitter takes as
 it is. --ber flips bits after the expect file was written. The expect file (JSON) lists every unit with its symbols, position and
 voice frames, for decode and disc to compare against.
+
+pattern writes loopable TIA-102.CAAA-F symbols. One repeat is one LDU pair for 1011, silence or busy, eight
+511-bit periods for v52 (O.153), or one cycle for symbol-rate, low-deviation or fidelity. No header, tail or padding.
 
 decode reads symbols (a dibit file, one symbol a byte with --unpacked, or `rfoundry_debug.py air rx` records with
 --air-jsonl) through the framer and the call layer and prints every unit: its data unit ID, NAC, NID errors, link
@@ -358,6 +362,13 @@ def pass_opts(a, names):
     return out
 
 
+def cmd_pattern(a):
+    name = "v52" if a.name == "o153" else a.name
+    d = run(["pattern", a.out, name, "--repeats", a.repeats] + pass_opts(a, ["unpacked"]))[-1]
+    print(f"{a.out}: {a.name}, {d['syms']} symbols ({d['syms'] / 4800:.6f} s at 4800/s)")
+    return 0
+
+
 def cmd_gen(a):
     lines = run(["gen", a.out, a.expect] + pass_opts(a, ["nac", "tg", "dst", "src", "pairs", "voice", "random-voice", "voice-file",
                                                          "ss", "lead", "tail", "ber", "seed", "emergency",
@@ -600,6 +611,13 @@ def main(argv=None):
     g.add_argument("--seed", type=int, default=None, help="for --ber")
     g.add_argument("--unpacked", action="store_true", help="one symbol a byte")
     g.set_defaults(fn=cmd_gen)
+
+    t = sub.add_parser("pattern", help="loopable P25 test patterns (TIA-102.CAAA-F)")
+    t.add_argument("out")
+    t.add_argument("name", choices=("1011", "v52", "o153", "silence", "busy", "symbol-rate", "low-deviation", "fidelity"))
+    t.add_argument("--repeats", type=int, default=1, help="whole byte-aligned cycles (default 1)")
+    t.add_argument("--unpacked", action="store_true", help="one symbol a byte")
+    t.set_defaults(fn=cmd_pattern)
 
     def rx_common(s):
         s.add_argument("--expect", default=None, help="a gen expect file to compare with")
