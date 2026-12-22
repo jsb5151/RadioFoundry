@@ -28,3 +28,10 @@ rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
 
 run-boards:: rxExtBandsTest
 	./rxExtBandsTest
+
+TESTS += dm32ModcalTest
+dm32ModcalTest: $(HERE)dm32ModcalTest.c $(HERE)../trial_modcal.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
+
+run-boards:: dm32ModcalTest
+	./dm32ModcalTest

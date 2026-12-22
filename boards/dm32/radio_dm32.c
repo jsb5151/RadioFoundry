@@ -336,11 +336,28 @@ static fd6818_tone_t fd_tone(uint8_t type)
 	}
 }
 
+#ifdef DM32_VHF_TRIAL
+// Temporary DM-32 bench build only. Preserve factory data, FM, UHF and the TX center.
+volatile uint32_t dm32_trial_bias;
+volatile uint32_t dm32_trial_count;
+
+#include "trial_modcal.h"
+
+static void write_mod_bias(uint32_t hz)
+{
+	uint16_t cal = trial_modcal(hz, bf_cal_modcal(hz), mode == RADIO_MODE_DMR, bf_cal_valid());
+	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias(bf_cal_tx_center(), cal));
+	dm32_trial_bias = hrc7000_rd(&modem, C7_RF_MOD_BIAS);
+	dm32_trial_count++;
+}
+
+#else
 static void write_mod_bias(uint32_t hz)
 {
 	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(hz)));
 }
 
+#endif
 // ---- From the DMR interrupts ----
 
 // The reference trim (hal_radio_t.ref_trim): the FD6818 is programmed f x (1 + trim), at every tune and burst. The

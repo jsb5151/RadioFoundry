@@ -122,6 +122,16 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, " ");
 		put_x(&o, bf_cal_modcal(435000000u), 4);
 		break;
+#ifdef DM32_VHF_TRIAL
+	case 7: {	// Trial only. Last TX modulation register readback and write count.
+		extern volatile uint32_t dm32_trial_bias, dm32_trial_count;
+		put(&o, "bias ");
+		put_x(&o, dm32_trial_bias, 8);
+		put(&o, " ");
+		put_u(&o, dm32_trial_count);
+		break;
+	}
+#else
 	case 7:	// PA drive, power level 1 (low) and 8 (high) at 145 / 435 MHz
 		put(&o, "pa ");
 		put_u(&o, bf_cal_power_level(145000000u, 1));
@@ -132,6 +142,7 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "/");
 		put_u(&o, bf_cal_power_level(435000000u, 8));
 		break;
+#endif
 	case 8: {	// GPS (platform/hrc7000/gps_hrc.c): module heard, valid / bad sentences, bytes received
 #if CONFIG_GPS
 		uint32_t good, bad, n, baud;

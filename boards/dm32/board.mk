@@ -24,3 +24,9 @@ DISPLAY_INSET_LEFT := 10
 DISPLAY_INSET_RIGHT := 10
 DISPLAY_INSET_TOP := 5
 DISPLAY_INSET_BOTTOM := 5
+
+# Other boards include this file. Apply the trial only to the DM-32.
+ifeq ($(BOARD),dm32)
+BOARD_AIR_PCM_TX := y
+MCU_DEFS += -DDM32_VHF_TRIAL
+endif

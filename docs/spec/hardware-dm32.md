@@ -1353,6 +1353,16 @@ Read three pieces into a 0x175-byte working image:
 | Fractions f0..f5 | VHF 0.90, 0.41, 0.76, 0.34, 0.60, 0.81; 220 MHz 0.90, 0.42, 0.75, 0.31, 0.55, 0.78; UHF 0.90, 0.43, 0.74, 0.27, 0.51, 0.75 |
 | Fallback without calibration | DAC B = 1408 (the levels without calibration: 11.4); SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
 
+**DM32C trial.** On this branch, `make BOARD=dm32` enables PCM pulse shaping for P25 and both NXDN rates.
+For digital TX from 136 through 174 MHz, including DMR, the driver multiplies matching nonzero modulation
+bytes from valid calibration by 1.055, rounds to the nearest integer and caps the result at 255. It leaves the
+TX center and stored calibration unchanged. Diagnostic row 7 shows the last modulation register readback
+and write count in place of PA drive values.
+
+One handset at 146.4375 MHz went from 195 to 206 counts. Measured outer deviations were 1805 Hz for P25,
+1067 Hz for NXDN48 and 2396 Hz for NXDN96. The 446 MHz control stayed at 66 counts. The VHF factor remains
+experimental outside that handset and test frequency.
+
 For a UHF frequency below 400 MHz an unsigned subtraction gives idx 4. Clamp to 0.
 
 ### 11.4 Power levels
