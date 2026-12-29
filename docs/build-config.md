@@ -86,6 +86,10 @@ changes.
 
 ## Switches
 
+`CONFIG_QUIET_FM_TX` defaults to the FM setting on boards that declare `BOARD_QUIET_FM_TX=y`.
+It reduces bus and display activity during FM transmit and hides the volume bar during transmission
+in all modes. Set it to `n` to disable both behaviors. Other boards ignore this switch.
+
 What each switch costs in flash, and where it's on by default: [feature-matrix.md](feature-matrix.md). RAM figures
 below are for an STM32F4 radio.
 

@@ -1030,8 +1030,22 @@ static void send(int y0, int y1)
 	}
 }
 
+#if CONFIG_QUIET_FM_TX
+static int tx_lo, tx_hi, tx_top;
+
+void gfx_tx_clock_rows(int y, int h, int top)
+{
+	tx_lo = y + oy;
+	tx_hi = tx_lo + h;
+	tx_top = top ? oy + top : 0;
+}
+#endif
 void gfx_flush(void)
 {
+#if CONFIG_QUIET_FM_TX
+	int lo = tx_lo, hi = tx_hi, top = tx_top;
+	tx_lo = tx_hi = tx_top = 0;
+#endif
 	if (display == NULL)
 		return;
 #if GFX_INDEXED
@@ -1054,10 +1068,23 @@ void gfx_flush(void)
 		gfx_rows_mark_all();
 #endif
 	}
+#if CONFIG_QUIET_FM_TX
+	// Only the current frame may use the hint. Palette changes still invalidate every row.
+	bool partial = !all_dirty && lo >= 0 && lo < hi && hi <= height;
+#endif
 	int band = -1;
 	for (int y = 0; y < height; y++) {
 		bool changed;
 		if (y % HASH_ROWS == 0) {
+#if CONFIG_QUIET_FM_TX
+			if (partial && y >= top && (y + HASH_ROWS <= lo || y >= hi)) {
+				if (band >= 0) {
+					send(band, y);
+					band = -1;
+				}
+				continue;
+			}
+#endif
 			uint32_t h = hash_rows(y);
 			changed = all_dirty || h != row_hash[y / HASH_ROWS];
 			row_hash[y / HASH_ROWS] = h;

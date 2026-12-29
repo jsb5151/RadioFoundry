@@ -202,6 +202,62 @@ static void vol_apply(void);
 #endif
 static void tx_tone_side(bool on);
 
+#if CONFIG_QUIET_FM_TX
+// The microphone picks up the idle task's bus activity. Keep the pair of reads interruptible and
+// return to the scheduler and watchdog after the interval measured on the bench.
+static volatile bool quiet_fm;
+static volatile uint32_t idle_words[2] = { 0x55555555u, 0x55555555u };
+static bool restore_mic, mic_failed;
+
+bool dm32_quiet_fm_tx(void)
+{
+	return quiet_fm;
+}
+
+void hal_idle_wait(void)
+{
+	if (!quiet_fm)
+		return;
+	for (unsigned i = 0; i < 76; i++) {
+		(void)idle_words[0];
+		(void)idle_words[1];
+	}
+}
+
+// Only change the microphone field on a known setup B. Restore the receive word before a retune,
+// including a direct change of mode. A failed readback disables further overrides until restart.
+static void fm_mic_restore(void)
+{
+	quiet_fm = false;
+	if (!restore_mic)
+		return;
+	for (int i = 0; i < 2; i++) {
+		fd6818_write(&fd, FD_REG_7D, FD_7D_B);
+		if (fd6818_read(&fd, FD_REG_7D) == FD_7D_B) {
+			restore_mic = false;
+			return;
+		}
+	}
+	mic_failed = true;
+}
+
+static void fm_mic_begin(void)
+{
+	const uint16_t word = 0xE924u;
+	if (!rf_b || mode != RADIO_MODE_FM || mic_failed || restore_mic)
+		return;
+	if (fd6818_read(&fd, FD_REG_7D) != FD_7D_B) {
+		mic_failed = true;
+		return;
+	}
+	restore_mic = true;
+	fd6818_write(&fd, FD_REG_7D, word);
+	if (fd6818_read(&fd, FD_REG_7D) != word) {
+		mic_failed = true;
+		fm_mic_restore();
+	}
+}
+#endif
 // ---- FD6818 bus ----
 
 static void fd_cs(bool level) { hrc_pin_write(PIN_FD_CS, level); }
@@ -626,6 +682,9 @@ static void set_mode(radio_mode_t m)
 	if (m == mode) {
 		return;
 	}
+#if CONFIG_QUIET_FM_TX
+	fm_mic_restore();
+#endif
 	if (BOARD_FM_AF_GATED) {
 		fm_af_ready = false;	// the mode table owns 0x47 even if a beep ends during the switch
 	}
@@ -673,6 +732,9 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	wake();
 	fm_key_down();
 	pa_off();
+#if CONFIG_QUIET_FM_TX
+	fm_mic_restore();
+#endif
 	lna(hz, true);
 	if (back) {
 		// Receiving already, on the transmission's filter: set-up B's burst switch doesn't write 0x43
@@ -780,6 +842,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	if (!board_in_band(hz, true) || rf_unlocked) {
 		return false;
 	}
+#if CONFIG_QUIET_FM_TX
+	fm_mic_restore();
+#endif
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_drive = level_drive(hz, power);
@@ -800,6 +865,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	// synthesizer on the TX frequency here left the radio deaf to the repeater's downlink
 	fd6818_set_freq(&fd, synth_hz(mode == RADIO_MODE_DMR && have_rx ? rx_hz : hz));
 	hrc_dac_b_power(true);
+#if CONFIG_QUIET_FM_TX
+	fm_mic_begin();
+#endif
 	transmitting = true;
 	rx_gate();	// closed before the FD6818 switches to TX
 	if (mode == RADIO_MODE_DMR) {
@@ -849,6 +917,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		pa_key();
 #endif
 	}
+#if CONFIG_QUIET_FM_TX
+	quiet_fm = restore_mic && !mic_failed && fd.state == FD6818_STATE_TX;
+#endif
 	ring_play();
 	return true;
 }
@@ -859,6 +930,9 @@ static void tx_end(bool keep)
 	fm_top = 0u;	// before the ramp down: a drive sweep's next write is refused
 	fm_key_down();
 	pa_off();
+#if CONFIG_QUIET_FM_TX
+	fm_mic_restore();
+#endif
 	fd6818_tx_audio(&fd, false);
 #if CONFIG_APRS_AFSK
 	if (afsk_tx) {
@@ -980,6 +1054,17 @@ static bool tx_dtmf(char digit)
 
 static void status(radio_status_t *st)
 {
+#if CONFIG_QUIET_FM_TX
+	// The receiver is unavailable during FM TX. Leave the status bus idle until the chip returns to RX.
+	if (quiet_fm && transmitting && mode == RADIO_MODE_FM && fd.state == FD6818_STATE_TX) {
+		*st = (radio_status_t){
+			.rssi_dbm = fd6818_rssi_dbm((uint16_t)(last_rssi_raw << 1)),
+			.noise = UINT8_MAX,
+			.tone_ok = rx_tone.type == TONE_NONE,
+		};
+		return;
+	}
+#endif
 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
 	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
@@ -1208,6 +1293,9 @@ static void rx_sleep(bool sleep)
 		return;
 	}
 	if (sleep) {
+#if CONFIG_QUIET_FM_TX
+		fm_mic_restore();
+#endif
 		fd6818_rx_sleep(&fd, true, FD6818_MODE_FM);
 		lna(rx_hz, false);
 		asleep = true;

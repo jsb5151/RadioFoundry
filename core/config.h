@@ -236,6 +236,9 @@
 #ifndef CONFIG_LANG_DEFAULT_ZH
 #define CONFIG_LANG_DEFAULT_ZH		0
 #endif
+#ifndef CONFIG_QUIET_FM_TX
+#define CONFIG_QUIET_FM_TX		0
+#endif
 #ifndef CONFIG_UI_COLOR
 #define CONFIG_UI_COLOR			1
 #endif

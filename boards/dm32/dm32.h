@@ -48,6 +48,10 @@ void dm32_lcdbus_unlock(void);
 #include "config.h"
 #include "modem/hrc7000/hrc7000.h"
 
+#if CONFIG_QUIET_FM_TX
+bool dm32_quiet_fm_tx(void);
+#endif
+
 void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_BCAST_FM)
 // Who keeps the speaker amplifier on: 0x01 receive audio, 0x02 speaker PCM, 0x04 the broadcast receiver, 0x40 the
 // TX tone's sidetone (radio_dm32.c amp())

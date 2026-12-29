@@ -70,6 +70,12 @@ static uint32_t volbar_until;
 static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
 static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
 static bool dirty = true;
+#if CONFIG_QUIET_FM_TX
+// The UI receives the next view in place. Keep the last painted one to detect visible changes.
+static radio_view_t tx_painted;
+static bool tx_valid, tx_partial;
+static uint8_t tx_percent;
+#endif
 static uint32_t draws;
 static bool has_quick_key, has_context_key;
 // Long QUICK or long Back unlocks the keys. A radio with neither (side keys only) is never locked by auto lock: only a
@@ -2139,6 +2145,9 @@ static bool roams_known;
 
 void ui_app_init(const radio_view_t *v)
 {
+#if CONFIG_QUIET_FM_TX
+	tx_valid = tx_partial = false;
+#endif
 #if CONFIG_DMR_ROAMING
 	roams_known = false;
 #endif
@@ -2333,6 +2342,10 @@ static void call_back_key(void)
 
 void ui_app_key(const input_event_t *ev)
 {
+#if CONFIG_QUIET_FM_TX
+	tx_valid = tx_partial = false;
+	dirty = true;
+#endif
 #if CONFIG_DUAL_WATCH
 	// The UI task refreshes the radio's view before a key, in place: where the last tick left the view on it (the
 	// receiver was on the selected channel), the receiver may be on the other one now. The selected channel's
@@ -2713,6 +2726,19 @@ __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 {
 	int8_t lvl = v->volume_src == RVOL_KNOB ? v->volume : v->volume_src == RVOL_NONE ? v->volume_knob : -1;
 	int8_t lb = RFOUNDRY_VOLUME_B ? v->volume_b : -1;	// -1: no board in this build has one (hal_traits.h)
+#if CONFIG_QUIET_FM_TX
+	// In every TX mode, track the knob without waking the display or replaying a bar on release.
+	if (v->state == RS_TX) {
+		knob_seen = lvl;
+		knob_b_seen = lb;
+		if (ui_st.volbar >= 0 || ui_st.volbar_b >= 0) {
+			ui_st.volbar = ui_st.volbar_b = -1;
+			volbar_until = 0;
+			dirty = true;
+		}
+		return;
+	}
+#endif
 	bool moved_b = lb >= 0 && knob_b_seen >= 0 && lb != knob_b_seen;
 	if ((lvl >= 0 && knob_seen >= 0 && lvl != knob_seen) || moved_b) {
 		if (lb >= 0) {
@@ -2787,6 +2813,38 @@ static void fota_tick(void)
 }
 #endif
 
+#if CONFIG_QUIET_FM_TX
+static bool tx_home(const radio_view_t *v)
+{
+#if CONFIG_DUAL_WATCH
+	if (ui_st.dual.on)
+		return false;
+#endif
+	return v->state == RS_TX && v->ch.mode == RADIO_MODE_FM &&
+		!v->tx_auto && !v->aprs_tx && !v->tot_warning && !v->power_off &&
+		!v->hotspot && !v->scan && !v->dtmf && !v->dtmf_digits[0] && !v->tone_burst &&
+		sp == 0 && stack[sp].scr == SCR_HOME && !ui_st.large_text && !ui_st.entry &&
+		ui_st.banner.kind == UI_BANNER_NONE && !ui_st.toast && ui_st.volbar < 0 &&
+		ui_st.battery_pct > (ui_st.low_batt_pct ? ui_st.low_batt_pct : 15);
+}
+
+static bool tx_unchanged(const radio_view_t *v)
+{
+	uint32_t elapsed = tx_painted.tx_elapsed_ms;
+	tx_painted.tx_elapsed_ms = v->tx_elapsed_ms;
+	tx_painted.battery_pct = v->battery_pct;
+	tx_painted.battery_mv = v->battery_mv;
+	tx_painted.supply_mv = v->supply_mv;
+	// The TX home screen has no volume bar. Changes of source still need a full redraw.
+	if (v->volume_src == RVOL_KNOB) {
+		tx_painted.volume_knob = v->volume_knob;
+		tx_painted.volume = v->volume;
+	}
+	bool same = memcmp(&tx_painted, v, sizeof(*v)) == 0;
+	tx_painted.tx_elapsed_ms = elapsed;
+	return same;
+}
+#endif
 // noinline: LTO may inline it into ui_task, and its frame (the events' banner text and buffers) then sits under every
 // key path as well
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
@@ -3050,17 +3108,32 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			sb_u32(&b, t.id, 1);
 		}
 	}
+#if CONFIG_QUIET_FM_TX
+	bool stable = tx_valid && !dirty && tx_home(v) && tx_unchanged(v);
+	if (tx_valid && !stable)
+		dirty = true;
+#endif
 	uint32_t serial = radio_view_serial();
 	if (serial != serial_seen) {
 		serial_seen = serial;
+#if CONFIG_QUIET_FM_TX
+		if (!stable)
+			dirty = true;
+#else
 		dirty = true;
+#endif
 	}
 	bool has_batt = board_has_battery();
 	uint8_t bat = has_batt && board.power != NULL && board.power->battery_pct != NULL ? board.power->battery_pct() : 0;
 	ui_st.no_battery = !has_batt;
 	if (bat != battery_seen) {
 		battery_seen = bat;
+#if CONFIG_QUIET_FM_TX
+		if (!stable || bat <= (ui_st.low_batt_pct ? ui_st.low_batt_pct : 15))
+			dirty = true;
+#else
 		dirty = true;
+#endif
 	}
 	ui_st.battery_pct = bat;
 	bool chg = RFOUNDRY_CHARGE && has_batt && board.power != NULL && board.power->charging != NULL && board.power->charging();
@@ -3081,10 +3154,21 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	if (now - last_refresh >= (fast ? REFRESH_FAST_MS : REFRESH_MS)) {
 		last_refresh = now;
+#if CONFIG_QUIET_FM_TX
+		if (!stable)
+			dirty = true;
+#else
 		dirty = true;
+#endif
 	}
-	bool d = dirty;
-	return d;
+#if CONFIG_QUIET_FM_TX
+	if (stable && !tx_home(v))
+		dirty = true;
+	tx_partial = stable && !dirty && tx_painted.tx_elapsed_ms / 1000u != v->tx_elapsed_ms / 1000u;
+	return dirty || tx_partial;
+#else
+	return dirty;
+#endif
 }
 
 static bool strip_ok, volbar_top;
@@ -3093,6 +3177,21 @@ static void draw_screen(void);
 
 void ui_app_draw(void)
 {
+#if CONFIG_QUIET_FM_TX
+	bool partial = tx_partial && tx_valid && !dirty;
+	tx_partial = false;
+	tx_valid = tx_home(view);
+	if (tx_valid) {
+		unsigned previous = tx_painted.tx_elapsed_ms / 1000u;
+		uint8_t pct = tx_percent;
+		tx_painted = *view;
+		tx_percent = ui_st.battery_pct;
+		if (partial && ui_draw_tx_update(view, &ui_st, previous, pct)) {
+			draws++;
+			return;
+		}
+	}
+#endif
 	uint32_t before = ui_strip_draws;
 	dirty = false;
 	draws++;

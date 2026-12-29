@@ -129,6 +129,10 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 
 // Send the rows that changed since the last flush (compared by a hash per row) to the display
 void gfx_flush(void);
+#if CONFIG_QUIET_FM_TX
+// For a clock-only update, limit row comparisons to the activity area and any changed status strip.
+void gfx_tx_clock_rows(int y, int h, int top);
+#endif
 // Rows sent to the display in one call: a full frame of a large panel on an 8-bit bus costs 30-140 ms of CPU, many times
 // that in wall time while busier tasks share the CPU, so a flush goes out in bands this tall with the rest hook between
 // them

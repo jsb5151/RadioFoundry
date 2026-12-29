@@ -2740,6 +2740,88 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, c);
 }
 
+#if CONFIG_QUIET_FM_TX
+static bool tx_battery_cells(const ui_state_t *s, unsigned prev)
+{
+	if (s->no_battery || (RFOUNDRY_CHARGE && s->charging) || prev < 10 || prev >= 100 ||
+	    s->battery_pct < 10 || s->battery_pct >= 100 ||
+	    s->battery_pct <= (s->low_batt_pct ? s->low_batt_pct : 15))
+		return false;
+	const font_t *f = ui_layout.small;
+	int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
+	int bw = bh * 2;
+	char pct[6];
+	sbuf_t b;
+	sb_init(&b, pct, sizeof pct);
+	sb_u32(&b, s->battery_pct, 1);
+	sb_chr(&b, '%');
+	int x = gfx_width() - gfx_text_width(f, pct);
+	int icon = x - bw - 2;
+	if (icon < 0 || f->h > ui_layout.strip_h || f->ascent < bh)
+		return false;
+	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
+	color_t bg = filled ? ui_col.strip_bg : ui_col.bg;
+	color_t fg = filled ? ui_col.pill_dark_fg : ui_col.fg;
+	gfx_fill(icon, 0, gfx_width() - icon, ui_layout.strip_h, bg);
+	gfx_text(f, x, 0, pct, fg);
+	gfx_icon_battery(icon, f->ascent - bh, bw, bh, s->battery_pct, fg, fg);
+	return true;
+}
+
+static void clock_string(char buf[16], unsigned seconds)
+{
+	sbuf_t b;
+	sb_init(&b, buf, 16);
+	sb_mmss(&b, seconds);
+}
+
+// Times are fixed-cell ASCII. Redraw each changed cell with its original background.
+static void clock_diff(const font_t *f, int x, int y, const char *a, const char *b, color_t fg)
+{
+	for (; *b; ++a, ++b, x += f->w) {
+		if (*a == *b)
+			continue;
+		char cell[2] = {*b, 0};
+		gfx_text_bg(f, x, y, cell, fg, ui_col.bg);
+	}
+}
+
+static __attribute__((noinline)) bool tx_clocks(const radio_view_t *v, unsigned previous, bool strip)
+{
+	const ui_layout_t *L = &ui_layout;
+	const font_t *big = L->medium, *sm = L->small;
+	bool two = L->activity_h >= big->h + sm->h;
+	if (!two)
+		big = sm;
+	unsigned now = v->tx_elapsed_ms / 1000u;
+	char a[16], b[16], c[16], d[16];
+	clock_string(a, previous);
+	clock_string(b, now);
+	int x = gfx_width() - gfx_text_width(big, b);
+	if (strlen(a) != strlen(b) || sending_data(v) ||
+	    x < gfx_text_width(big, TR(STATE_TALKING, "TALKING")))
+		return false;
+	if (two && v->tot_s) {
+		clock_string(c, previous < v->tot_s ? v->tot_s - previous : 0);
+		clock_string(d, now < v->tot_s ? v->tot_s - now : 0);
+		if (strlen(c) != strlen(d))
+			return false;
+		clock_diff(sm, 0, L->activity_y + big->h, c, d, ui_col.dim);
+	}
+	clock_diff(big, x, L->activity_y, a, b, ui_col.fg);
+	gfx_tx_clock_rows(L->activity_y, big->h + (two && v->tot_s ? sm->h : 0), strip ? L->strip_h : 0);
+	return true;
+}
+
+bool ui_draw_tx_update(const radio_view_t *v, const ui_state_t *s, unsigned previous, uint8_t pct)
+{
+	bool strip = s->battery_pct != pct;
+	if (strip && !tx_battery_cells(s, pct))
+		ui_draw_top(v, s, NULL, NULL);
+	return tx_clocks(v, previous, strip);
+}
+#endif
+
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_DUAL_WATCH

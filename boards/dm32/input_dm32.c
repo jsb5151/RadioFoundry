@@ -54,6 +54,27 @@ static uint8_t read_columns_low(void)
 	return low;
 }
 
+#if CONFIG_QUIET_FM_TX
+// Sense all rows together before driving them individually. A direct key also pulls a column low,
+// so any activity still goes through the full scan and the normal matrix decoder.
+static bool matrix_empty(void)
+{
+	_Static_assert(PIN_KEY_ROW0 == 0x47 && KEY_ROWS == 5 && PIN_KEY_COL1 == 0x31 && KEY_COLS == 4,
+		       "unexpected keypad wiring");
+	const uint32_t rows = 0x1fu << 7;
+	const uint32_t cols = 0x0fu << 17;
+	uint32_t s = hrc_irq_save();
+	REG32(GPIOC_BASE + GPIO_DR) &= ~rows;
+	REG32(GPIOC_BASE + GPIO_DDR) |= rows;
+	hrc_irq_restore(s);
+	hal_delay_us(5);
+	bool empty = (REG32(GPIOB_BASE + GPIO_EXT) & cols) == cols;
+	s = hrc_irq_save();
+	REG32(GPIOC_BASE + GPIO_DR) |= rows;
+	hrc_irq_restore(s);
+	return empty;
+}
+#endif
 static uint32_t scan_matrix(void)
 {
 	uint8_t row_low[KEY_ROWS];
@@ -62,6 +83,15 @@ static uint32_t scan_matrix(void)
 	uint32_t saved = IO_DIPLEX2;
 	IO_DIPLEX2 = saved | DIPLEX2_DB0_DB6_GPIO;
 	hrc_irq_restore(s);
+#if CONFIG_QUIET_FM_TX
+	if (dm32_quiet_fm_tx() && matrix_empty()) {
+		s = hrc_irq_save();
+		IO_DIPLEX2 = saved;
+		hrc_irq_restore(s);
+		dm32_lcdbus_unlock();
+		return 0;
+	}
+#endif
 	for (uint8_t r = 0; r < KEY_ROWS; r++) {
 		hrc_pin_out((uint8_t)(PIN_KEY_ROW0 + r), true);
 	}

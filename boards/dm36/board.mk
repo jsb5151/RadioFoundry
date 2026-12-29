@@ -9,3 +9,6 @@ LDSCRIPT := boards/dm36/memory.ld
 # Preserve the 48 KiB stock bootloader (hardware-dm36.md 2).
 APP_BASE := 0x0300C000
 # The board flash map reserves 0xE00000..0xEFFFFF before the native codeplug (hardware-dm36.md 10.3).
+
+# Reduce switching noise picked up by the FM microphone circuit.
+BOARD_QUIET_FM_TX := y

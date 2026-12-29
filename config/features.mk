@@ -15,6 +15,8 @@
 
 # analog FM receive and transmit
 CONFIG_FM ?= y
+# Only on boards with a verified FM transmit path. Set CONFIG_QUIET_FM_TX=n for the standard path.
+CONFIG_QUIET_FM_TX ?= $(if $(filter y,$(BOARD_QUIET_FM_TX)),$(CONFIG_FM),n)
 # CTCSS / DCS encode and decode (needs FM)
 CONFIG_SUBTONE ?= $(CONFIG_FM)
 # DMR Tier II voice: modem driver, call stack, AMBE FEC, vocoder hosting
@@ -653,3 +655,6 @@ CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SI
 CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS YSF,$(call feature_on,$(f)))),y,n)
 
 FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_TALKER_ALIAS DMR_SIGNALING BATTERY_SAVE CRASH_REPORT AUDIO_PROBE AIR_RAW BACKLIGHT_TEST DMR_DATA_CORE POSITION AIR IMBE MBE SYNTH_LOCK,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
+ifeq ($(BOARD_QUIET_FM_TX)$(CONFIG_FM)$(CONFIG_QUIET_FM_TX),yyy)
+FEATURE_DEFS += -DCONFIG_QUIET_FM_TX=1
+endif

@@ -92,6 +92,19 @@ The owner's handset gave 103 ADC counts per volt. Verify the reading against a m
 
 The board uses nine points from sweeps of the volume knob to interpolate its position. The host test checks the FM gain steps and the mute end of the range.
 
+#### Transmit noise
+
+The microphone path picks up switching noise during wide and narrow FM transmission. The board enables
+`BOARD_QUIET_FM_TX`. On setup B, the driver checks the receive value of FD6818 register 0x7D before
+using 0xE924 for FM transmit. It verifies the write and restores the receive setting on exit. A failed
+check disables further overrides until restart. The driver skips receiver status reads only while the
+verified FM transmit path is active. The keypad checks for an empty matrix before scanning individual
+rows, and the idle hook performs 76 pairs of interruptible RAM reads per pass.
+
+The volume bar stays hidden in all transmit modes. On the normal FM home screen, changes to the hidden
+knob level do not invalidate the frame. The elapsed time and timeout countdown still update each second.
+Warnings, keys and other visible changes retain the full redraw path. The timeout runs independently.
+
 ### 9.6 Broadcast receiver
 
 The receiver uses PTA25 and PTA26 for the control bus and an active-low enable on PTA29.

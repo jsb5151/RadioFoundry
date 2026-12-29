@@ -114,6 +114,10 @@ RadioFoundry can read the knob's position. The knob alone sets the loudness ther
 and a PC can't set the volume. The bar goes down to 0 only where the bottom of the knob's travel is known to be silent;
 otherwise its lowest step is 1.
 
+On the DM-36, the volume bar stays hidden during transmission in every mode to reduce clicks in the
+transmitted audio. The knob still adjusts the volume unless locked. After you release PTT, the next
+turn shows the bar again.
+
 <img src="../ux/screens/160x128/volume_bar.png" width="200" alt="The volume bar at the bottom of Home after turning the knob">
 
 On a radio with a volume knob per side (the AT-D578UV), turning either knob shows two bars: **Vol A** over **Vol B**,
